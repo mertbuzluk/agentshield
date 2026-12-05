@@ -1,0 +1,13 @@
+node_modules/
+artifacts/
+cache/
+contracts/out/
+contracts/cache/
+evidence/
+deployments/*.roles.json
+deployments/local*.json
+dashboard/node_modules/
+dashboard/dist/
+dashboard/public/deployment.json
+.env
+logs/

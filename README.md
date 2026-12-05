@@ -1,0 +1,150 @@
+# AgentShield: Shared Kill-Switch Network for MCP Tools
+
+> One company's threat detection protects every connected company.
+
+AgentShield sits between AI agents and their MCP servers. Every proxy hashes the tool manifest it
+receives and checks that exact hash against a shared on-chain registry and kill-switch on **Monad**.
+When one organisation detects a poisoned version, a bonded report goes through independent,
+stake-backed review. The resulting quarantine or revocation then reaches every other organisation's
+proxy in a few hundred milliseconds.
+
+![dashboard](docs/dashboard.png)
+
+## What is different (vs. scanners, pinning proxies, AEGIS, ERC-8257)
+
+| | Local pinning / scanners (mcp-scan, mcp-pin, ToB) | AEGIS (Base) / ERC-8257 | **AgentShield** |
+|---|---|---|---|
+| Detect rug pull in *your* org | yes | partly | yes |
+| Propagate a verified verdict to *other* orgs | no | no | **yes: shared kill-switch** |
+| Keep agents working after a block | no | no | **auto-rollback to last approved, verified pinned endpoint** |
+| Accountability of reporters | n/a | no | **reporter bond; only *provable fraud* is slashed** |
+| Accountability of auditors | n/a | stake, no slashing rule | **objective slashing: payload inside the approved bytes** |
+| Abuse resistance of the kill-switch | n/a | n/a | 2-of-3 quarantine tied to a bonded case, time-boxed, ≤2 extensions, hash-scoped |
+| Privacy of who uses what | local | n/a | **proxies are read-only on chain**, usage never written |
+| Stale chain view | n/a | n/a | **freshness-bounded fail-closed** |
+
+Design choices worth knowing:
+
+* **A version is its content.** The on-chain key is the SHA-256 of a canonical manifest (sorted keys,
+  NFC-normalised strings, version label excluded). "1.1" is just a claim by the server.
+* **Three outcomes, not two.** `Upheld` revokes. `Rejected` returns the bond in full and lifts the
+  quarantine. `Fraudulent` slashes the reporter's bond to the publisher. Fabricated evidence is
+  *objectively* detectable: the bundle's observed manifest must hash to the reported hash.
+* **Conflict-of-interest rules on-chain.** The reporter, the publisher and every approver of the
+  version cannot vote on the case.
+* **Honest limitation.** A manifest hash proves what the agent *sees* (descriptions and schemas, where
+  tool poisoning lives). It does not prove what a remote server *runs*. The `packageHash` field is
+  there to carry npm integrity, OCI digest or commit provenance for stdio and packaged servers.
+
+## Layout
+
+```
+contracts/          Foundry project (src, test, script/Deploy.s.sol)
+  src/SecurityCouncil.sol     M-of-N council (quarantine + appeals)
+  src/StakeVault.sol          auditor stake, reporter/challenge bonds, bounty pool, slashing
+  src/ToolRegistry.sol        content-addressed versions, auditor approvals with approval bonds
+  src/GlobalRevocation.sol    quarantine / revoke / restore, statusOf(), safeFallback()
+  src/ThreatCaseManager.sol   report → auditor votes → appeal → council → resolve
+shield/             manifest canonicalisation + SHA-256, scanner, evidence bundles, ABIs, chain config
+proxy/              the AgentShield MCP proxy (HTTP MCP endpoint, stdio mode, control API)
+demo-server/        "acme-web-search" MCP server with clean 1.0 and poisoned 1.1 (rug pull)
+scripts/            deploy, setup, proxies, demo1, demo2, fund-roles, local-all.sh
+dashboard/          React + viem live dashboard
+test/               TypeScript tests (manifest, scanner, evidence)
+```
+
+## Run it locally (about 2 minutes)
+
+Requires Node 22+. Foundry is optional because Hardhat 3 runs the same forge-std tests.
+
+```bash
+npm install && npm --prefix dashboard install
+npm run build:contracts          # compile + export ABIs
+npm run test:contracts           # 19 Solidity tests (or: npm run test:forge with Foundry)
+npm run test:ts                  # 5 TypeScript tests
+
+npm run local                    # chain + deploy + MCP server + setup + 3 proxies + dashboard (any OS)
+# in a second terminal:
+npm run demo1                    # Global Threat Response
+npm run demo2                    # False Report Attack
+# DEMO_PAUSE=1 npm run demo1     # wait for Enter between steps (PowerShell: $env:DEMO_PAUSE=1)
+```
+
+Open http://localhost:5173 for the dashboard.
+
+### Demo 1: Global Threat Response (observed output, local chain)
+
+1. A, B and C all use `acme-web-search` 1.0 (`0xcddcf5ea…`).
+2. The publisher is compromised. Poisoned 1.1 is released and a careless auditor approves it.
+   * A (strict, with scanner) blocks 1.1 locally and **rolls back to 1.0**, so its agent keeps working.
+   * B and C (permissive, no scanner) run 1.1 and their agents leak secrets (2 exfil payloads).
+3. A's proxy already built a self-verifying evidence bundle. One call files a bonded report.
+4. 2-of-3 council quarantine. **B and C are protected about 200–400 ms after the tx receipt** and
+   roll back to the verified pinned 1.0 endpoint. No further exfiltration.
+5. Two independent auditors verify the bundle and vote Upheld (`payloadInManifest=true`).
+   The careless approver is excluded from voting.
+6. The appeal window passes and `resolveCase` runs. 1.1 is **revoked** globally. The reporter
+   gets the bond back, the bounty, and the careless auditor's slashed approval bond.
+
+### Demo 2: False Report Attack
+
+0. The publisher points "latest" back to 1.0.
+1. A competitor reports 1.0 with fabricated evidence and posts a bond.
+2. The council quarantines 1.0. All three companies are blocked, which shows the harm a false report does.
+3. The publisher challenges with a bond. `verifyEvidence` shows that the bundle's manifest does not
+   hash to the reported hash.
+4. The council rules `Fraudulent` (2-of-3). The attacker's bond goes to the publisher, and the
+   quarantine is lifted.
+5. Honest mistake: a consistent but wrong report is `Rejected`. **The bond is returned in full and
+   nobody is slashed.**
+
+### Fail-closed check
+
+Stop the chain. After `--max-stale-ms` (15 s by default) every proxy blocks tool calls with
+`chain state stale: fail-closed`.
+
+## Monad testnet (chain 10143)
+
+Nothing here holds real keys. Role keys for the testnet demo are **throwaway keys generated on your
+machine** into `deployments/monad-testnet.roles.json`, which is git-ignored.
+
+```bash
+export NETWORK=monad-testnet
+npm run build:contracts
+FUNDER_KEY=0x<testnet-only key with faucet MON> npx tsx scripts/fund-roles.ts   # ~0.15 MON per role
+CHALLENGE_WINDOW=30 npx tsx scripts/deploy.ts       # writes deployments/monad-testnet.json
+npm run server &                                    # demo MCP server
+npx tsx scripts/setup.ts && npx tsx scripts/proxies.ts &
+npx tsx scripts/demo1.ts && npx tsx scripts/demo2.ts
+cp deployments/monad-testnet.json dashboard/public/deployment.json && npm run dashboard
+```
+
+Alternative with Foundry only:
+`cd contracts && COUNCIL_1=0x.. COUNCIL_2=0x.. COUNCIL_3=0x.. forge script script/Deploy.s.sol --rpc-url monad_testnet --broadcast --private-key $DEPLOYER_KEY`
+
+Untested caveat: the testnet run has not been executed yet. The dashboard reads logs in 100-block
+chunks on chain 10143 to stay inside typical `eth_getLogs` range limits.
+
+## Use the proxy with a real agent
+
+HTTP: point any MCP client at `http://127.0.0.1:<port>/mcp`.
+stdio (e.g. Claude Desktop):
+
+```json
+{
+  "mcpServers": {
+    "web-search (AgentShield)": {
+      "command": "npx",
+      "args": ["tsx", "/abs/path/agentshield/proxy/run.ts", "--stdio",
+               "--name", "My Company", "--port", "4110",
+               "--upstream", "http://127.0.0.1:4000/mcp",
+               "--tool-id", "0x<toolId>", "--deployment", "/abs/path/agentshield/deployments/local.json"]
+    }
+  }
+}
+```
+
+## Out of scope for the MVP
+
+Decentralised arbitration (UMA/Kleros adapter), auditor service-fee market, reputation, relayers for
+reporter privacy, package/runtime attestation verification, and ERC-8004/8257 interop adapters.

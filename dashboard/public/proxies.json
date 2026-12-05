@@ -1,0 +1,5 @@
+[
+  { "name": "Company A", "url": "http://127.0.0.1:4101" },
+  { "name": "Company B", "url": "http://127.0.0.1:4102" },
+  { "name": "Company C", "url": "http://127.0.0.1:4103" }
+]

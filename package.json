@@ -1,0 +1,40 @@
+{
+  "name": "agentshield",
+  "version": "1.0.0",
+  "description": "Shared kill-switch network for MCP tools on Monad",
+  "main": "index.js",
+  "scripts": {
+    "build:contracts": "hardhat build && tsx scripts/export-abi.ts",
+    "test:contracts": "hardhat test solidity",
+    "test:forge": "cd contracts && forge test -vv",
+    "test:ts": "tsx --test test/*.test.ts",
+    "chain": "hardhat node",
+    "deploy": "tsx scripts/deploy.ts",
+    "server": "tsx demo-server/server.ts",
+    "setup": "tsx scripts/setup.ts",
+    "proxies": "tsx scripts/proxies.ts",
+    "demo1": "tsx scripts/demo1.ts",
+    "demo2": "tsx scripts/demo2.ts",
+    "dashboard": "npm --prefix dashboard run dev",
+    "typecheck": "tsc --noEmit",
+    "local": "tsx scripts/local-all.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "forge-std": "github:foundry-rs/forge-std#v1.9.7",
+    "hardhat": "^3.24.0",
+    "solc": "^0.8.28",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "viem": "^2.58.10",
+    "zod": "^3.25.76"
+  },
+  "private": true
+}
