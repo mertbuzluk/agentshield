@@ -63,7 +63,7 @@ const FEED: Record<string, [string, Tone]> = {
 function useChain(dep?: Deployment) {
   const [state, setState] = useState<{
     block?: bigint; tools: ToolRow[]; cases: CaseRow[]; feed: FeedItem[]; auditors: Auditor[]; candidates: Candidate[];
-    pool?: bigint; error?: string; updatedAt?: number;
+    pool?: bigint; error?: string; updatedAt?: number; historyDone?: boolean;
   }>({ tools: [], cases: [], feed: [], auditors: [], candidates: [] });
   const cursor = useRef<bigint | null>(null);
   const backfill = useRef<bigint | null>(null); // next older block still to scan (walks back to the deploy block)
@@ -119,8 +119,9 @@ function useChain(dep?: Deployment) {
             if (l.eventName === "AuditorAccredited") c.accredited = a.accredited;
             cands.current.set(who, c);
           }
-          const meta = FEED[l.eventName];
+          let meta = FEED[l.eventName];
           if (!meta) continue;
+          if (l.eventName === "AuditorAccredited") meta = a.accredited ? ["Auditor accredited", "ok"] : ["Auditor accreditation withdrawn", "cut"];
           const bits: string[] = [];
           if (a.caseId !== undefined) bits.push(`case ${a.caseId}`);
           if (a.manifestHash) bits.push(`version ${short(a.manifestHash)}`);
@@ -219,7 +220,7 @@ function useChain(dep?: Deployment) {
           ]);
           candidates.push({ ...c, accredited: acc, executableAt: at > 0n ? Number(at) * 1000 : undefined });
         }
-        if (!stop) setState({ block, tools, cases, feed: [...feed.current], auditors, candidates, pool, updatedAt: Date.now() });
+        if (!stop) setState({ block, tools, cases, feed: [...feed.current], auditors, candidates, pool, updatedAt: Date.now(), historyDone: backfill.current === null });
       } catch (e) {
         if (!stop) setState((s) => ({ ...s, error: (e as Error).message.split("\n")[0] }));
       } finally {
@@ -422,6 +423,8 @@ export function App() {
   const lockedTotal = chain.auditors.reduce((s, a) => s + a.locked, 0n);
   const maxLocked = chain.auditors.reduce((m, a) => (a.locked > m ? a.locked : m), 0n) || 1n;
   const chainOk = !!chain.block && !chain.error;
+  const loading = !chain.updatedAt;
+  const Loading = ({ what }: { what: string }) => <p className="empty loading">Reading {what} from {testnet ? "Monad testnet" : "the chain"}…</p>;
 
   return (
     <div className="shell">
@@ -483,9 +486,9 @@ export function App() {
 
         <section className="figures" aria-label="Network at a glance">
           <div><b>{online}<small>/{proxies.length}</small></b><span>companies connected</span></div>
-          <div><b>{activeAuditors}</b><span>accredited auditors with stake</span></div>
-          <div><b>{openCases}</b><span>threat cases open</span></div>
-          <div><b>{killed}<small>/{versions.length}</small></b><span>versions quarantined or revoked</span></div>
+          <div><b>{loading ? "…" : activeAuditors}</b><span>accredited auditors with stake</span></div>
+          <div><b>{loading ? "…" : openCases}</b><span>threat cases open</span></div>
+          <div><b>{loading ? "…" : <>{killed}<small>/{versions.length}</small></>}</b><span>versions quarantined or revoked</span></div>
         </section>
 
         <section className="companies" aria-label="Company proxies">
@@ -497,7 +500,7 @@ export function App() {
             <h2>Threat cases</h2>
             <p>Every report locks a bond. Auditors vote with their own bond, appeals go to a timelocked arbitrator, and only provable fraud is punished.</p>
           </div>
-          {chain.cases.length === 0 ? (
+          {loading ? <Loading what="threat cases" /> : chain.cases.length === 0 ? (
             <p className="empty">No threat has been reported yet. A company's proxy files one automatically when its scanner finds a poisoned manifest.</p>
           ) : (
             <div className="tablewrap">
@@ -542,7 +545,7 @@ export function App() {
             <h2>Tool registry</h2>
             <p>A version is identified by the hash of its manifest, not by the label the server claims. Agents only run hashes that auditors approved.</p>
           </div>
-          {chain.tools.length === 0 && <p className="empty">No tools registered yet.</p>}
+          {loading ? <Loading what="the tool registry" /> : chain.tools.length === 0 && <p className="empty">No tools registered yet.</p>}
           {chain.tools.map((t) => (
             <div key={t.id} className="tool">
               <h3>{t.name} <span className="muted">by <a href={addrUrl(t.publisher)} target="_blank" rel="noreferrer"><code>{short(t.publisher)}</code></a></span></h3>
@@ -570,7 +573,7 @@ export function App() {
             <h2>Auditors and stake</h2>
             <p>Auditors lock MON behind every approval and vote. A wrong approval is slashed by rule. New auditors are admitted by two existing auditors who vouch with their own bond.</p>
           </div>
-          <div className="split">
+          {loading ? <Loading what="auditor stakes" /> : <div className="split">
             <div className="tablewrap">
               <table>
                 <thead><tr><th>Auditor</th><th>Locked stake</th><th>Free</th><th>Slashed</th><th>Status</th></tr></thead>
@@ -610,7 +613,7 @@ export function App() {
                 </ul>
               )}
             </div>
-          </div>
+          </div>}
         </section>
 
         <section id="activity" className="block">
@@ -619,8 +622,10 @@ export function App() {
             <p>Every report, vote, quarantine, ruling and accreditation is a public event. Open any of them on the explorer.</p>
           </div>
           {chain.feed.length === 0 ? (
-            <p className="empty">No events in the recent block window.</p>
+            chain.historyDone ? <p className="empty">No events since the contracts were deployed.</p> : <Loading what="on-chain events" />
           ) : (
+            <>
+            {!chain.historyDone && <p className="muted note">Loading older events back to the deploy block…</p>}
             <ol className="feed">
               {chain.feed.map((f) => (
                 <li key={f.key}>
@@ -631,6 +636,7 @@ export function App() {
                 </li>
               ))}
             </ol>
+            </>
           )}
         </section>
 

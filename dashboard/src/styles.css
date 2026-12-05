@@ -1,5 +1,5 @@
 /* AgentShield dashboard
-   Ink-navy surface, Monad violet for anything that lives on the chain, and three status colours
+   Ink-navy surface, electric blue for anything that lives on the chain, and three status colours
    that always mean the same thing: ok = audited and running, hold = quarantined / rolled back /
    unaudited, cut = revoked or blocked. */
 :root {
@@ -9,13 +9,13 @@
   --line: #272c47;
   --text: #e9eaf4;
   --muted: #8d91ad;
-  --chain: #8f7cff;
-  --chain-soft: #8f7cff26;
+  --chain: #4d9dff;
+  --chain-soft: #4d9dff26;
   --ok: #3ccb8c;
   --hold: #f0b43c;
   --cut: #f0566a;
   --idle: #6b708c;
-  --focus: #b9adff;
+  --focus: #9cc8ff;
   --radius-l: 18px;
   --radius-s: 8px;
   color-scheme: dark;
@@ -27,13 +27,13 @@
   --line: #dcdde9;
   --text: #171a2e;
   --muted: #5d6180;
-  --chain: #6a55e8;
-  --chain-soft: #6a55e81f;
+  --chain: #1f6fe0;
+  --chain-soft: #1f6fe01c;
   --ok: #12925c;
   --hold: #b0730a;
   --cut: #d2304a;
   --idle: #8a8ea8;
-  --focus: #6a55e8;
+  --focus: #1f6fe0;
   color-scheme: light;
 }
 @media (prefers-color-scheme: light) {
@@ -44,13 +44,13 @@
     --line: #dcdde9;
     --text: #171a2e;
     --muted: #5d6180;
-    --chain: #6a55e8;
-    --chain-soft: #6a55e81f;
+    --chain: #1f6fe0;
+    --chain-soft: #1f6fe01c;
     --ok: #12925c;
     --hold: #b0730a;
     --cut: #d2304a;
     --idle: #8a8ea8;
-    --focus: #6a55e8;
+    --focus: #1f6fe0;
     color-scheme: light;
   }
 }
@@ -163,6 +163,9 @@ main { padding: 22px clamp(18px, 3.2vw, 44px) 64px; min-width: 0; max-width: 136
 .block-head h2 { font-size: 22px; }
 .block-head p { margin: 0; color: var(--muted); font-size: 14px; }
 .empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 12px; padding: 18px; margin: 0; }
+.empty.loading { border-style: solid; background: var(--panel); animation: breathe 1.6s ease-in-out infinite; }
+.note { font-size: 13px; margin: 0 0 8px; }
+@keyframes breathe { 50% { opacity: .55; } }
 .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 11px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
