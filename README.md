@@ -2,6 +2,8 @@
 
 > One company's threat detection protects every connected company.
 
+**Live site:** https://frontend-zeta-rouge-ohcx0mkyiy.vercel.app
+
 AgentShield sits between AI agents and their MCP servers. Every proxy hashes the tool manifest it
 receives and checks that exact hash against a shared on-chain registry and kill-switch on **Monad**.
 When one organisation detects a poisoned version, a bonded report goes through independent,
@@ -12,7 +14,8 @@ proxy in a few hundred milliseconds.
 
 ## Frontend
 
-* `frontend/index.html`: the project's landing page and demo walkthrough (static, no build). Deploy it
+* `frontend/index.html`: the project's landing page and demo walkthrough (static, no build), live at
+  https://frontend-zeta-rouge-ohcx0mkyiy.vercel.app. Deploy your own copy
   on Vercel by importing this repository with **Root Directory = `frontend`** (framework: Other).
 * `dashboard/`: the live dashboard, reading the Monad testnet contracts and the local company proxies
   (`npm run testnet`, then open http://127.0.0.1:5173).
