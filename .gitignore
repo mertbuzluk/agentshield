@@ -14,3 +14,13 @@ logs/
 demo-server/mailer/current.mjs
 node_modules
 dashboard/node_modules
+
+# local run output (curated copies live in docs/testnet-run/)
+/logs-*.txt
+/logs-testnet.txt
+/demo*-testnet*.txt
+/demos-testnet*.txt
+# runtime state and local deployment backups (live addresses: deployments/monad-testnet.json)
+deployments/*.demo.json
+deployments/monad-testnet.*.json
+*.local-copy.md

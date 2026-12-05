@@ -38,6 +38,8 @@ peer accreditation ran on-chain** against them on Dec 5 2026.
 | 4. | ERC-8257 hash swap synced by anyone, becomes Pending (must be audited) | [tx](https://testnet.monadvision.com/tx/0x00473cb4ae4f10d6f7d2a8f3db03e5312f8faa01b7283cfab427f9fcc825b0db) |
 | Peer accreditation | second accredited auditor vouches for a newcomer with its own bond; accreditation queued behind the public 2-day delay, **no council action** | [tx](https://testnet.monadvision.com/tx/0x4500286c04a730ca04221646862c711fb42ffe4640de2ab5a538d1ba6bdd29d3) |
 
+Full console output of this run, step by step: [docs/testnet-run](docs/testnet-run/).
+
 Protection times are measured from the transaction receipt to the proxy switching over, using a public
 RPC and 2 s polling (2-10 s across runs; 200-400 ms against a local node).
 

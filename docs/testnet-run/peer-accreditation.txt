@@ -1,0 +1,10 @@
+── Step P.0: A newcomer 0xE85FE967… stakes 0.0200 MON: staking alone does NOT make it an auditor
+   ⛓  newcomer joinAuditors (stake 0.0200 MON)  [block 85523464, tx 0x0082c96541…]
+── Step P.1: Two accredited auditors vouch for it, each locking a sponsor bond of 0.0200 MON for 30 days
+   ⛓  auditor1 depositBond 0.0200 MON  [block 85523467, tx 0xce387f839b…]
+   ⛓  auditor1 sponsorAuditor(0xE85FE967…)  [block 85523469, tx 0xb0e5ac3f73…]
+   ⛓  auditor2 depositBond 0.0200 MON  [block 85523472, tx 0xdffb453983…]
+   ⛓  auditor2 sponsorAuditor(0xE85FE967…)  [block 85523475, tx 0x4500286c04…]
+   queued: executable at 2026-12-07T12:34:24.000Z (public 2-day window: the council can veto, nothing else can stop it)
+── Step P.2: If the newcomer is ever slashed within 30 days, BOTH sponsors lose their bond to the bounty pool
+   On testnet the delay is real: run again with FINALIZE=1 after it passes.

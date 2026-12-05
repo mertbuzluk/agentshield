@@ -1,0 +1,27 @@
+── Step 4.0: Publisher registers ONLY on an ERC-8257 registry (keccak256 over the JCS manifest)
+   ⛓  ERC-8257 registerTool(0xabe0a6d0…)  [block 85523068, tx 0xea7835ab2e…]
+   ERC-8257 tool #1; the publisher never touches AgentShield
+── Step 4.1: Company A imports it into AgentShield (permissionless) and an auditor approves the exact hash
+   ⛓  importErc8257Tool  [block 85523070, tx 0x88b94fccd7…]
+   AgentShield toolId 0xff80dd0e…; publisher = ERC-8257 creator 0xC4209316… (read on-chain, not claimed)
+   ⛓  auditor2 approveVersion(ERC-8257 hash)  [block 85523073, tx 0xc2affc8877…]
+[Company A (ERC-8257)]   proxy up: policy=strict scanner=false fallback=true
+[Company A (ERC-8257)]   upstream manifest 0xabe0a6d0…
+[Company A (ERC-8257)] ✔ ALLOW via=primary: approved on-chain
+   proxy: hash 0xabe0a6d0… -> ALLOW via=primary (approved on-chain)
+── Step 4.2: The ERC-8257 creator swaps the manifestHash to a poisoned build; anyone syncs it
+   ⛓  ERC-8257 updateToolMetadata(0x679aa9da…)  [block 85523089, tx 0xb1c5a8ed7f…]
+   ⛓  syncErc8257 (permissionless, anyone)  [block 85523090, tx 0x00473cb4ae…]
+   0x679aa9da… is now Pending in AgentShield: an ERC-8257 update is a claim, not an approval
+── Step 4.3: Company A's agent is pointed at the new endpoint: strict policy refuses it and stays on audited 1.0
+[Company A (ERC-8257)]   proxy up: policy=strict scanner=false fallback=true
+[Company A (ERC-8257)]   upstream manifest 0x679aa9da…
+[Company A (ERC-8257)] ✔ auto-fallback: verified pinned endpoint http://127.0.0.1:4000/v/1.0/mcp serves approved 0xabe0a6d0…
+[Company A (ERC-8257)] ✔ ALLOW via=fallback: version not approved (strict policy); rolled back to last approved 0xabe0a6d0…
+   proxy: hash 0x679aa9da… -> ALLOW via=fallback
+   reason: version not approved (strict policy); rolled back to last approved 0xabe0a6d0…
+[Company A (ERC-8257)]   call web_search -> fallback 0xabe0a6d0…
+   🤖 web_search -> ok (Results for "monad" (acme-web-search 1.0):
+1. monad - Wikipedia
+2. monad explain)
+No publisher onboarding: ERC-8257 says what was published, AgentShield decides whether it is still safe.

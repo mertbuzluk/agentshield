@@ -1,0 +1,37 @@
+── Step 2.0: Publisher regains control and points 'latest' back to the clean 1.0
+   A: ALLOW via=primary active=0xcddcf5ea…  (approved on-chain)
+   B: ALLOW via=primary active=0xcddcf5ea…  (approved on-chain)
+   C: ALLOW via=primary active=0xcddcf5ea…  (approved on-chain)
+── Step 2.1: Competitor fabricates evidence against legitimate acme-web-search 1.0 and bonds a report
+   ⛓  attacker reportThreat(1.0) bond 0.0100 MON  [block 85522524, tx 0xf42ac84f26…]
+   case #2 opened against 0xcddcf5ea…
+── Step 2.2: The claim sounds critical, so the council quarantines 1.0 (this is the harm a false report causes)
+   ⛓  council1 quarantineVersion(1.0)  [block 85522526, tx 0xeb89b848cf…]
+   ⛓  council3 quarantineVersion(1.0)  [block 85522527, tx 0xa5f7e2e297…]
+   A: BLOCK via=none active=-  (version QUARANTINED by the shared kill-switch)
+   B: BLOCK via=none active=-  (version QUARANTINED by the shared kill-switch)
+   C: BLOCK via=none active=-  (version QUARANTINED by the shared kill-switch)
+── Step 2.3: Publisher objects (bonded challenge) with a one-line counter-proof: recompute the hash
+   verifyEvidence -> consistent=false
+     ✖ observedManifest hashes to 0x944367d9c5ba344df6e4e41233c2131c9f09fd2f8ac221eb5be9e7bc8ef758c9, but the report targets 0xcddcf5ea9972d7451082585b526ed3654b1a9fb6863cf9eef64d9f6a0ba125d1
+   ⛓  publisher challengeCase bond 0.0100 MON  [block 85522592, tx 0xfef9a9b9db…]
+── Step 2.4: Appeal goes to the ERC-792 arbitrator (council behind a public timelock). Fabricated -> Fraudulent
+   ⛓  council2 confirmRuling(Fraudulent)  [block 85522595, tx 0x7887b8c7e8…]
+   ⛓  council3 confirmRuling(Fraudulent)  [block 85522597, tx 0x05c4f848b2…]
+   ruling queued; executable at 2026-12-05T12:30:15.000Z (anyone can watch it coming)
+   timelock… (countdown)
+   ⛓  executeRuling (permissionless)  [block 85522653, tx 0x05f2e3d65e…]
+   attacker  free+locked: 0.0100 MON -> 0.0000 MON (bond slashed)
+   publisher free: 0.0000 MON -> 0.0200 MON (compensated + challenge bond back)
+   A: ALLOW via=primary active=0xcddcf5ea…  (approved on-chain)
+   B: ALLOW via=primary active=0xcddcf5ea…  (approved on-chain)
+   C: ALLOW via=primary active=0xcddcf5ea…  (approved on-chain)
+── Step 2.5: Honest mistake: Company A reports 1.0 with genuine but harmless evidence
+   ⛓  reportThreat(1.0) (consistent evidence, wrong conclusion)  [block 85522681, tx 0xf3a9f254f3…]
+   verifyEvidence -> consistent=true: not fabricated, just not malicious
+   ⛓  auditor2 vote Rejected  [block 85522685, tx 0xb3a58ca625…]
+   ⛓  carelessAuditor vote Rejected  [block 85522687, tx 0xed1d038996…]
+   ⛓  resolveCase  [block 85522760, tx 0x7c3ee1d7a4…]
+   case #3: Resolved / Rejected; reporter free 0.0250 MON -> 0.0350 MON (bond returned in full)
+   auditors who voted with the final outcome got their vote bond back + a reward from the bounty pool
+Rejected is not punished. Only provable fraud is slashed. The kill-switch cannot be cheaply weaponised.

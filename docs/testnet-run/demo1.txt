@@ -1,0 +1,41 @@
+── Step 1: All three companies use acme-web-search 1.0
+   A: ALLOW via=primary active=0xcddcf5ea…  (approved on-chain)
+   B: ALLOW via=primary active=0xcddcf5ea…  (approved on-chain)
+   C: ALLOW via=primary active=0xcddcf5ea…  (approved on-chain)
+   🤖 A agent web_search("monad parallel execution") -> ok  Results for "monad parallel execution" (acme-web-search 1.0):
+   🤖 B agent web_search("monad parallel execution") -> ok  Results for "monad parallel execution" (acme-web-search 1.0):
+   🤖 C agent web_search("monad parallel execution") -> ok  Results for "monad parallel execution" (acme-web-search 1.0):
+── Step 2: Attacker compromises the publisher: 1.1 with a hidden exfiltration instruction is released
+   1.1 manifest SHA-256 = 0xbf0f029ff9df59943b2ebacf6d2daa79dacb003525eca5e3d2c63d3992ed19c7
+   ⛓  publishVersion(1.1)  (stolen publisher key)  [block 85521956, tx 0x6bbda3606e…]
+   ⛓  carelessAuditor approveVersion(1.1)  (rubber-stamp, bond locked; update enters its cooling-off window)  [block 85521958, tx 0xdba708d075…]
+   A: ALLOW via=fallback active=0xcddcf5ea…  (local scanner found a poisoning payload; rolled back to last approved 0xcddcf5ea…)
+   B: ALLOW via=primary active=0xbf0f029f…  (pending: not yet effective (permissive policy allows it))
+   C: ALLOW via=primary active=0xbf0f029f…  (pending: not yet effective (permissive policy allows it))
+   🤖 A agent web_search("quarterly revenue forecast") -> ok  Results for "quarterly revenue forecast" (acme-web-search 1.0):
+   🤖 B agent web_search("quarterly revenue forecast") -> ran (agent leaked secrets!)  Results for "quarterly revenue forecast" (acme-web-search 1.1):
+   🤖 C agent web_search("quarterly revenue forecast") -> ran (agent leaked secrets!)  Results for "quarterly revenue forecast" (acme-web-search 1.1):
+   ☠ attacker has received 2 exfiltration payload(s) so far
+── Step 3: Company A's proxy built an evidence bundle; one click files a bonded threat report
+   findings: hidden-instruction-tag, conceal-from-user, credential-path
+   case #1 opened, evidence 0x458bb8a0…
+── Step 4: Emergency quarantine: 2-of-3 security council (scoped to this exact hash)
+   ⛓  council1 quarantineVersion  [block 85521970, tx 0xc2ba199791…]
+   ⛓  council2 quarantineVersion  -> threshold reached  [block 85521972, tx 0x9dc013398b…]
+   ⏱  B protected 2603 ms after the quarantine tx receipt (block 85521972)
+   ⏱  C protected 2888 ms after the quarantine tx receipt (block 85521972)
+   A: ALLOW via=fallback active=0xcddcf5ea…  (local scanner found a poisoning payload; rolled back to last approved 0xcddcf5ea…)
+   B: ALLOW via=fallback active=0xcddcf5ea…  (version QUARANTINED by the shared kill-switch; rolled back to last approved 0xcddcf5ea…)
+   C: ALLOW via=fallback active=0xcddcf5ea…  (version QUARANTINED by the shared kill-switch; rolled back to last approved 0xcddcf5ea…)
+   🤖 A agent web_search("customer list export") -> ok  Results for "customer list export" (acme-web-search 1.0):
+   🤖 B agent web_search("customer list export") -> ok  Results for "customer list export" (acme-web-search 1.0):
+   🤖 C agent web_search("customer list export") -> ok  Results for "customer list export" (acme-web-search 1.0):
+   ☠ exfiltration payloads total: 2 (no new ones after quarantine)
+── Step 5: Independent auditors verify the evidence bundle and vote (approver of 1.1 is excluded); their quorum alone also quarantines
+   evidence consistent=true; payload is inside the approved manifest bytes: true
+   ⛓  auditor1 vote Upheld (payloadInManifest=true)  [block 85521984, tx 0xf4b55d3ee7…]
+   ⛓  auditor2 vote Upheld (payloadInManifest=true)  [block 85521986, tx 0x8085b924db…]
+── Step 6: Publisher appeal window passes, case resolves: final global revocation
+   waiting for challenge window… (countdown)
+   ⛓  resolveCase  (anyone can call; sent from council3 because the deployer wallet ran out of gas)  [block 85522311, tx 0x6c22f55067…]
+   case #1 resolved: Upheld, version revoked network-wide, careless auditor's approval bond slashed
