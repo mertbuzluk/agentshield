@@ -24,5 +24,5 @@
 4. Ölçülen koruma süresi (yerelde yaklaşık 200-400 ms) ve proxy'lerin zincire hiç yazmaması (gizlilik).
 
 ## Jüriye dürüstçe söylenmesi gerekenler
-- Manifest hash'i, uzak sunucunun arka planda ne çalıştırdığını kanıtlamaz. `packageHash` alanı stdio paketleri için provenance taşımak üzere ayrıldı.
-- Konsey 2/3 imzayla çalışıyor ve hâlâ merkezi. UMA veya Kleros adaptörü yol haritasında.
+- Manifest hash'i, uzak sunucunun arka planda ne çalıştırdığını kanıtlamaz. stdio paketlerinde `packageHash` artık proxy tarafından kontrol ediliyor (Demo 3), ama uzak HTTP sunucularda arka uç kodu hâlâ doğrulanamıyor.
+- Konsey 2/3 imzayla çalışıyor. Yetkisi artık sınırlı: denetçi kabulü denetçilerin kefaletiyle yapılıyor (konsey sadece veto eder), itirazlar zaman kilitli ERC-792 hakemine gidiyor, üyelik değişimi 2 gün bekliyor. Gerçek Kleros/UMA adaptörü Monad'da henüz yok.

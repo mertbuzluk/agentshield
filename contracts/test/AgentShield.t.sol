@@ -681,4 +681,129 @@ contract AgentShieldTest is Test {
         vm.prank(c2);
         vault.setAccreditation(a, true);
     }
+
+    // ------------------------------------------------------------------ peer accreditation (council = veto only)
+
+    function _newbie() internal returns (address n) {
+        n = makeAddr("newbie");
+        vm.deal(n, 10 ether);
+        vm.prank(n);
+        vault.joinAuditors{value: 2 ether}();
+    }
+
+    function _sponsor(address sponsor, address candidate) internal {
+        uint256 bond = vault.sponsorBond();
+        vm.prank(sponsor);
+        vault.depositBond{value: bond}();
+        vm.prank(sponsor);
+        vault.sponsorAuditor(candidate);
+    }
+
+    function test_PeerSponsorsAccreditAfterPublicDelay() public {
+        address n = _newbie();
+        uint256 bond = vault.sponsorBond();
+        vm.prank(aud1);
+        vault.depositBond{value: bond}();
+        (uint256 free1, uint256 locked1) = vault.balanceOf(aud1);
+        vm.prank(aud1);
+        vault.sponsorAuditor(n);
+        (uint256 free2, uint256 locked2) = vault.balanceOf(aud1);
+        assertEq(free1 - free2, vault.sponsorBond(), "sponsor bond taken from free");
+        assertEq(locked2 - locked1, vault.sponsorBond(), "and locked");
+        assertEq(vault.peerAccreditAt(n), 0, "one sponsor is not enough");
+        _sponsor(aud2, n);
+        assertEq(vault.peerAccreditAt(n), block.timestamp + vault.ACCREDIT_DELAY());
+        vm.expectRevert(StakeVault.TooEarly.selector);
+        vault.finalizePeerAccreditation(n);
+        vm.warp(block.timestamp + vault.ACCREDIT_DELAY());
+        vault.finalizePeerAccreditation(n); // anyone can call
+        assertTrue(vault.isActiveAuditor(n), "accredited without any council action");
+    }
+
+    function test_OnlyAccreditedAuditorsSponsorAndNoSelfSponsor() public {
+        address n = _newbie();
+        vm.prank(n);
+        vm.expectRevert(StakeVault.NotAuditor.selector);
+        vault.sponsorAuditor(n); // not accredited itself
+        vm.prank(aud1);
+        vm.expectRevert(StakeVault.BadCandidate.selector);
+        vault.sponsorAuditor(aud2); // already accredited
+        vm.prank(aud1);
+        vm.expectRevert(StakeVault.BadCandidate.selector);
+        vault.sponsorAuditor(publisher); // never staked
+        _sponsor(aud1, n);
+        vm.prank(aud1);
+        vm.expectRevert(StakeVault.AlreadyConfirmed.selector);
+        vault.sponsorAuditor(n);
+    }
+
+    function test_CouncilVetoCancelsPendingPeerAccreditation() public {
+        address n = _newbie();
+        _sponsor(aud1, n);
+        _sponsor(aud2, n);
+        vm.prank(c1);
+        vault.setAccreditation(n, false);
+        vm.prank(c2);
+        vault.setAccreditation(n, false);
+        assertEq(vault.peerAccreditAt(n), 0, "vetoed");
+        vm.warp(block.timestamp + vault.ACCREDIT_DELAY());
+        vm.expectRevert(StakeVault.NotPending.selector);
+        vault.finalizePeerAccreditation(n);
+        // honest sponsors get their bond back right away (candidate was never accredited)
+        (uint256 freeBefore,) = vault.balanceOf(aud1);
+        vm.prank(aud1);
+        vault.releaseSponsorship(n);
+        (uint256 freeAfter,) = vault.balanceOf(aud1);
+        assertEq(freeAfter - freeBefore, vault.sponsorBond());
+    }
+
+    function test_SponsorsLoseBondWhenSponsoredAuditorIsSlashed() public {
+        address n = _newbie();
+        _sponsor(aud1, n);
+        _sponsor(aud2, n);
+        vm.warp(block.timestamp + vault.ACCREDIT_DELAY());
+        vault.finalizePeerAccreditation(n);
+        vm.prank(aud1);
+        vm.expectRevert(StakeVault.TooEarly.selector);
+        vault.releaseSponsorship(n); // locked while the vouched-for auditor is active
+        // the newbie misbehaves and gets slashed by a manager (stand-in for a bad approval)
+        vault.setManager(address(this), true);
+        vault.slash(n, 0.1 ether, address(0), bytes32("BAD"));
+        vm.warp(block.timestamp + vault.SPONSOR_LOCK());
+        uint256 poolBefore = vault.bountyPool();
+        (uint256 free1, uint256 locked1) = vault.balanceOf(aud1);
+        vm.prank(aud1);
+        vault.releaseSponsorship(n);
+        (uint256 free2, uint256 locked2) = vault.balanceOf(aud1);
+        assertEq(free2, free1, "no refund");
+        assertEq(locked1 - locked2, vault.sponsorBond(), "bond gone");
+        assertEq(vault.bountyPool() - poolBefore, vault.sponsorBond(), "to the bounty pool");
+    }
+
+    function test_SponsorBondReturnedAfterCleanLockPeriod() public {
+        address n = _newbie();
+        _sponsor(aud1, n);
+        _sponsor(aud2, n);
+        vm.warp(block.timestamp + vault.ACCREDIT_DELAY());
+        vault.finalizePeerAccreditation(n);
+        vm.warp(block.timestamp + vault.SPONSOR_LOCK());
+        (uint256 free1,) = vault.balanceOf(aud2);
+        vm.prank(aud2);
+        vault.releaseSponsorship(n);
+        (uint256 free2,) = vault.balanceOf(aud2);
+        assertEq(free2 - free1, vault.sponsorBond());
+        assertTrue(vault.isActiveAuditor(n), "release does not undo the accreditation");
+    }
+
+    function test_WithdrawnSponsorshipCancelsPendingAccreditation() public {
+        address n = _newbie();
+        _sponsor(aud1, n);
+        _sponsor(aud2, n);
+        vm.prank(aud2);
+        vault.releaseSponsorship(n);
+        assertEq(vault.peerAccreditAt(n), 0, "below the sponsor threshold again");
+        vm.warp(block.timestamp + vault.ACCREDIT_DELAY());
+        vm.expectRevert(StakeVault.NotPending.selector);
+        vault.finalizePeerAccreditation(n);
+    }
 }

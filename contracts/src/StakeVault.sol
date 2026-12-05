@@ -22,9 +22,29 @@ contract StakeVault {
     mapping(address => bool) public isAuditor;
     address[] internal _auditorList;
     mapping(address => bool) internal _everJoined; // every address that ever joined (for dashboards / indexers)
-    /// @notice Sybil resistance: staking alone does not make you an auditor. An M-of-N council
-    ///         accreditation (KYB / track record off-chain) is required, and can be withdrawn.
+    /// @notice Sybil resistance: staking alone does not make you an auditor. Accreditation comes
+    ///         from PEERS: `SPONSORS_REQUIRED` accredited auditors vouch for a candidate by locking
+    ///         `sponsorBond` each, a public `ACCREDIT_DELAY` passes, then anyone finalizes. Sponsors
+    ///         lose their bond if the auditor they vouched for is slashed within `SPONSOR_LOCK`.
+    ///         The council only bootstraps the first auditors and keeps a veto (M-of-N), it is no
+    ///         longer the gatekeeper.
     SecurityCouncil public immutable council;
+    uint8 public constant SPONSORS_REQUIRED = 2;
+    uint64 public constant ACCREDIT_DELAY = 2 days;
+    uint64 public constant SPONSOR_LOCK = 30 days;
+
+    struct Sponsorship {
+        uint64 since;
+        uint32 epoch; // candidate's sponsorEpoch when sponsored (a veto starts a new epoch)
+        uint32 slashesAtStart; // candidate's slashCount when sponsored
+        bool active;
+    }
+
+    mapping(address => mapping(address => Sponsorship)) public sponsorships; // candidate => sponsor
+    mapping(address => uint8) public sponsorCount; // live sponsors in the current epoch
+    mapping(address => uint32) public sponsorEpoch;
+    mapping(address => uint64) public peerAccreditAt; // 0 = nothing pending
+    mapping(address => uint32) public slashCount;
     mapping(address => bool) public accredited;
     mapping(bytes32 => mapping(address => bool)) public accreditConfirmed;
     mapping(bytes32 => uint8) public accreditConfirmations;
@@ -41,6 +61,9 @@ contract StakeVault {
     event BountyPaid(address indexed to, uint256 amount, bytes32 indexed ref);
     event ManagerSet(address indexed manager, bool enabled);
     event AuditorAccredited(address indexed auditor, bool accredited);
+    event AuditorSponsored(address indexed candidate, address indexed sponsor, uint8 sponsors);
+    event PeerAccreditationQueued(address indexed candidate, uint64 executableAt);
+    event SponsorshipReleased(address indexed candidate, address indexed sponsor, bool slashed);
 
     error NotOwner();
     error NotManager();
@@ -50,6 +73,10 @@ contract StakeVault {
     error TransferFailed();
     error NotCouncil();
     error AlreadyConfirmed();
+    error BadCandidate();
+    error TooEarly();
+    error NotPending();
+    error NoSponsorship();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -76,7 +103,82 @@ contract StakeVault {
         if (++accreditConfirmations[id] < council.threshold()) return;
         accreditNonce[auditor] += 1;
         accredited[auditor] = value;
+        if (!value) {
+            // council veto: cancels any pending peer accreditation, sponsors may take their bond back
+            peerAccreditAt[auditor] = 0;
+            sponsorCount[auditor] = 0;
+            sponsorEpoch[auditor] += 1;
+        }
         emit AuditorAccredited(auditor, value);
+    }
+
+    // ---------------------------------------------------------------- peer accreditation
+
+    /// @notice Bond each sponsor locks per candidate (equal to the base auditor stake).
+    function sponsorBond() public view returns (uint256) {
+        return minAuditorStake;
+    }
+
+    /// @notice An active accredited auditor vouches for a staked, not-yet-accredited candidate.
+    function sponsorAuditor(address candidate) external {
+        if (!isActiveAuditor(msg.sender)) revert NotAuditor();
+        if (candidate == msg.sender || !isAuditor[candidate] || accredited[candidate]) revert BadCandidate();
+        Sponsorship storage sp = sponsorships[candidate][msg.sender];
+        if (sp.active) revert AlreadyConfirmed();
+        uint256 bond = sponsorBond();
+        Account storage a = accounts[msg.sender];
+        if (a.free < bond) revert Insufficient();
+        a.free -= bond;
+        a.locked += bond;
+        emit StakeLocked(msg.sender, bond, keccak256("SPONSOR"));
+        sponsorships[candidate][msg.sender] =
+            Sponsorship(uint64(block.timestamp), sponsorEpoch[candidate], slashCount[candidate], true);
+        uint8 n = ++sponsorCount[candidate];
+        emit AuditorSponsored(candidate, msg.sender, n);
+        if (n == SPONSORS_REQUIRED) {
+            uint64 at = uint64(block.timestamp) + ACCREDIT_DELAY;
+            peerAccreditAt[candidate] = at;
+            emit PeerAccreditationQueued(candidate, at);
+        }
+    }
+
+    /// @notice After the public delay (during which the council can veto), anyone finalizes.
+    function finalizePeerAccreditation(address candidate) external {
+        uint64 at = peerAccreditAt[candidate];
+        if (at == 0) revert NotPending();
+        if (block.timestamp < at) revert TooEarly();
+        peerAccreditAt[candidate] = 0;
+        accredited[candidate] = true;
+        emit AuditorAccredited(candidate, true);
+    }
+
+    /// @notice Sponsor takes the bond back: immediately if the candidate is not accredited (pending,
+    ///         vetoed or later disaccredited), otherwise after `SPONSOR_LOCK`. If the candidate was
+    ///         slashed meanwhile, the bond goes to the bounty pool instead.
+    function releaseSponsorship(address candidate) external {
+        Sponsorship memory sp = sponsorships[candidate][msg.sender];
+        if (!sp.active) revert NoSponsorship();
+        if (accredited[candidate] && block.timestamp < sp.since + SPONSOR_LOCK) revert TooEarly();
+        delete sponsorships[candidate][msg.sender];
+        if (sp.epoch == sponsorEpoch[candidate] && peerAccreditAt[candidate] != 0) {
+            // withdrawing support from a pending accreditation cancels it if below the threshold
+            if (--sponsorCount[candidate] < SPONSORS_REQUIRED) peerAccreditAt[candidate] = 0;
+        } else if (sp.epoch == sponsorEpoch[candidate] && sponsorCount[candidate] > 0 && !accredited[candidate]) {
+            --sponsorCount[candidate];
+        }
+        Account storage a = accounts[msg.sender];
+        // capped: the sponsor's locked balance may already have been reduced by another slash
+        uint256 bond = sponsorBond() > a.locked ? a.locked : sponsorBond();
+        a.locked -= bond;
+        bool slashed = slashCount[candidate] > sp.slashesAtStart;
+        if (slashed) {
+            bountyPool += bond;
+            emit StakeSlashed(msg.sender, bond, address(0), keccak256("SPONSOR"));
+        } else {
+            a.free += bond;
+            emit StakeReleased(msg.sender, bond, keccak256("SPONSOR"));
+        }
+        emit SponsorshipReleased(candidate, msg.sender, slashed);
     }
 
     function setManager(address manager, bool enabled) external onlyOwner {
@@ -180,6 +282,7 @@ contract StakeVault {
         Account storage a = accounts[account];
         slashed = amount > a.locked ? a.locked : amount;
         a.locked -= slashed;
+        if (slashed > 0) ++slashCount[account]; // sponsors of this account share the consequence
         emit StakeSlashed(account, slashed, recipient, ref);
         if (recipient == address(0)) {
             bountyPool += slashed;

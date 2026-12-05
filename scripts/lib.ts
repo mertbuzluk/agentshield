@@ -72,6 +72,21 @@ export interface DemoState {
 export const loadDemo = (): DemoState => JSON.parse(readFileSync(DEMO_PATH, "utf8"));
 export const saveDemo = (s: DemoState) => writeFileSync(DEMO_PATH, JSON.stringify(s, null, 2));
 
+// Monad "reserve balance": an EOA holding < 10 MON may only move MON (value spend) in an
+// "emptying transaction", i.e. when it sent no other tx in the last k=3 blocks. Otherwise the tx is
+// included but reverts. So before any value-carrying tx we wait until the sender's previous tx is
+// more than k blocks old (+1 block of slack for RPC lag).
+// https://docs.monad.xyz/developer-essentials/reserve-balance
+const RESERVE_K = 4n;
+const lastTxBlock = new Map<string, bigint>();
+type Pub = ReturnType<typeof publicClient>;
+export async function waitReserveGap(pub: Pub, from: string) {
+  const last = lastTxBlock.get(from.toLowerCase());
+  if (NETWORK === "local" || last === undefined) return;
+  while ((await pub.getBlockNumber()) <= last + RESERVE_K) await new Promise((r) => setTimeout(r, 400));
+}
+export const noteTx = (from: string, block: bigint) => lastTxBlock.set(from.toLowerCase(), block);
+
 /** Send a tx as `role`, wait for the receipt, print a one-liner. */
 export async function send(
   dep: Deployment,
@@ -81,8 +96,10 @@ export async function send(
 ) {
   const w = walletClient(dep, key);
   const pub = publicClient(dep);
+  if (p.value) await waitReserveGap(pub, w.account!.address);
   const tx = await w.writeContract({ ...p, chain: w.chain, account: w.account } as never);
   const r = await pub.waitForTransactionReceipt({ hash: tx });
+  noteTx(w.account!.address, r.blockNumber);
   if (r.status !== "success") throw new Error(`${label} reverted (${tx})`);
   console.log(`   ⛓  ${label}  [block ${r.blockNumber}, tx ${tx.slice(0, 12)}…]`);
   return r;

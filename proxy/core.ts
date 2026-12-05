@@ -293,12 +293,21 @@ export class ShieldProxy extends EventEmitter {
 
   // ------------------------------------------------------------------ policy
 
+  private queued = 0;
+
   tick(why: string) {
-    this.evaluating = this.evaluating.then(async () => {
-      if (why !== "event") await this.refreshPrimary();
-      await this.syncChain();
-      await this.evaluate();
-    }).catch((e) => this.log("warn", `tick failed: ${(e as Error).message}`));
+    // On a slow RPC a check can take longer than `recheckMs`. Never stack periodic checks behind each
+    // other (the queue would grow without bound and delay event-driven and manual checks).
+    if (why === "periodic" && this.queued > 0) return this.evaluating;
+    this.queued++;
+    this.evaluating = this.evaluating
+      .then(async () => {
+        if (why !== "event") await this.refreshPrimary();
+        await this.syncChain();
+        await this.evaluate();
+      })
+      .catch((e) => this.log("warn", `tick failed: ${(e as Error).message}`))
+      .finally(() => this.queued--);
     return this.evaluating;
   }
 

@@ -2,12 +2,17 @@
   "network": "monad-testnet",
   "chainId": 10143,
   "rpcUrl": "https://rpc.ankr.com/monad_testnet",
-  "deployBlock": "85498219",
+  "rpcUrls": [
+    "https://testnet-rpc.monad.xyz"
+  ],
+  "deployBlock": "85516275",
   "contracts": {
-    "SecurityCouncil": "0xd9e31dadc8f001b3b4a2e1395dcaa98965c8bae3",
-    "StakeVault": "0x3c55ca1c6aa03567c81441142f2d2af35832dd10",
-    "ToolRegistry": "0xe641b94356a9e8177fa3258a126a47ecf4f37303",
-    "GlobalRevocation": "0xc54a25544ab3127f10da974e7269595db0f312dc",
-    "ThreatCaseManager": "0x8e7a67233cff351c7a77bfff9c441a96b789de79"
+    "SecurityCouncil": "0x38ec952a960a9ab7eff1a56d4be245fffd742038",
+    "StakeVault": "0xa4b8addb05e78664d153add8e8beaa96b77bd860",
+    "ToolRegistry": "0xdfd64c8add0aace506c0ec449ec5e68d4d2e187f",
+    "GlobalRevocation": "0xf3497905cbc5505b61119e2bd6eb16d798d7ecd3",
+    "ThreatCaseManager": "0x400d2f875b7e2ec9cdb9987c2d5dc90bb580e6c7",
+    "CouncilArbitrator": "0x3a85d4c10265dea2713931a6b2f8d6a9e256cb80",
+    "MockERC8257Registry": "0xffcc03fb73ac12a76b369a2a82cf4e138b5a8d5b"
   }
 }

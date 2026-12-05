@@ -12,24 +12,83 @@ proxy in a few hundred milliseconds.
 
 ## Live on Monad testnet (chain 10143)
 
-> These addresses run the **first contract version** (Demo 1 and 2). The hardening round of Dec 5
-> (accreditation, cooling-off, auto-quarantine, package hash) and the second round (ERC-8257 bridge,
-> vote bonds, ERC-792 arbitrator with timelock) need a redeploy. The table will be updated after it.
+All four demos ran on-chain against these contracts on Dec 5 2026 (commit `4a6b381`: auditor
+accreditation, vote bonds, ERC-792 arbitrator with timelock, council rotation timelock, ERC-8257
+bridge, package-hash kill-switch). Peer accreditation (`sponsorAuditor`) was added after this
+deployment and is covered by the Solidity tests.
 
 | Contract | Address |
 |---|---|
-| SecurityCouncil | [0xd9e31dad…bae3](https://testnet.monadvision.com/address/0xd9e31dadc8f001b3b4a2e1395dcaa98965c8bae3) |
-| StakeVault | [0x3c55ca1c…dd10](https://testnet.monadvision.com/address/0x3c55ca1c6aa03567c81441142f2d2af35832dd10) |
-| ToolRegistry | [0xe641b943…7303](https://testnet.monadvision.com/address/0xe641b94356a9e8177fa3258a126a47ecf4f37303) |
-| GlobalRevocation | [0xc54a2554…12dc](https://testnet.monadvision.com/address/0xc54a25544ab3127f10da974e7269595db0f312dc) |
-| ThreatCaseManager | [0x8e7a6723…de79](https://testnet.monadvision.com/address/0x8e7a67233cff351c7a77bfff9c441a96b789de79) |
+| SecurityCouncil | [0x38ec952a…2038](https://testnet.monadvision.com/address/0x38ec952a960a9ab7eff1a56d4be245fffd742038) |
+| StakeVault | [0xa4b8addb…d860](https://testnet.monadvision.com/address/0xa4b8addb05e78664d153add8e8beaa96b77bd860) |
+| ToolRegistry | [0xdfd64c8a…187f](https://testnet.monadvision.com/address/0xdfd64c8add0aace506c0ec449ec5e68d4d2e187f) |
+| GlobalRevocation | [0xf3497905…ecd3](https://testnet.monadvision.com/address/0xf3497905cbc5505b61119e2bd6eb16d798d7ecd3) |
+| ThreatCaseManager | [0x400d2f87…e6c7](https://testnet.monadvision.com/address/0x400d2f875b7e2ec9cdb9987c2d5dc90bb580e6c7) |
+| CouncilArbitrator | [0x3a85d4c1…cb80](https://testnet.monadvision.com/address/0x3a85d4c10265dea2713931a6b2f8d6a9e256cb80) |
+| MockERC8257Registry | [0xffcc03fb…8d5b](https://testnet.monadvision.com/address/0xffcc03fb73ac12a76b369a2a82cf4e138b5a8d5b) |
 
-Both demos ran on-chain against these contracts (Dec 5 2026). Connected proxies were protected about 1.06 s after the quarantine tx was confirmed.
+| Demo | What happened on-chain | Tx |
+|---|---|---|
+| 1. Global threat response | 2-of-3 quarantine of the poisoned 1.1; Companies B and C protected 4.9 s and 2.1 s after the receipt (public RPC, 2 s polling) | [tx](https://testnet.monadvision.com/tx/0x5b3a70177a232e5d8c58c3569aa31f291636d643de06f0afbe1e610320111989) |
+| 1. | final revocation, careless auditor's approval bond slashed (`resolveCase`, called by anyone) | [tx](https://testnet.monadvision.com/tx/0x9b3cd9c75a981d28380b1b552954651f1062ab0b418897115ab41f9e202415fe) |
+| 2. False report attack | ERC-792 arbitrator rules the fabricated report `Fraudulent` after its public timelock (`executeRuling`, permissionless) | [tx](https://testnet.monadvision.com/tx/0xb9cdda6661bfda73937681cdac63fd845574c56aa6f0ba089807deca12807a96) |
+| 2. | honest but wrong report `Rejected`, bond returned | [tx](https://testnet.monadvision.com/tx/0xfae0b1c93c3aa13678f9228e53b971c783d3f6468e9d263dc275a7f778a3b0b7) |
+| 3. Code-only rug pull | auditor quorum quarantines the artifact with no council involved; B protected 4.3 s later | [tx](https://testnet.monadvision.com/tx/0x66f21024738ffa5cdf9891ced5ed490b9cb3c54990384a2b4b2143d45dee6282) |
+| 3. | artifact revoked network-wide, clean release keeps working | [tx](https://testnet.monadvision.com/tx/0x03cedebfc65ca34efd93dc5ccd94794730b3796f019afc2a44112585703c3702) |
+| 4. No publisher onboarding | permissionless import of an ERC-8257 tool | [tx](https://testnet.monadvision.com/tx/0xce9cdec09b037b5c30b75bd696bde0774d42c8909f9c973312eed02b667347b0) |
+| 4. | ERC-8257 hash swap synced by anyone, becomes Pending (must be audited) | [tx](https://testnet.monadvision.com/tx/0x1ed42b3150f4927e15be284915f20790254de6182c8469c97f2233db3524a2b9) |
 
-* Demo 1, quarantine threshold reached: [tx](https://testnet.monadvision.com/tx/0xa22bb9a6bfe12fd4b2e664d03e946b99068fc202e00d5138c3b238a3668e9419)
-* Demo 1, final revocation (`resolveCase`): [tx](https://testnet.monadvision.com/tx/0x234396e4dbe7726a4491c6c82055a2adc8602b179c9086c056bb7fcc7cb7ede0)
-* Demo 2, council rules the report `Fraudulent`: [tx](https://testnet.monadvision.com/tx/0x3557d8bcadfb8edab26a21e91ec38db3c0e5923f65d0192a1d73e6e2a948026f)
-* Demo 2, honest report `Rejected` with the bond returned: [tx](https://testnet.monadvision.com/tx/0x1f5268481bf679c84f6f921292145ba617a6e4319f6a2b05b352e147c6af26f8)
+Previous deployment (first contract version, Demo 1 and 2): StakeVault
+[0x3c55ca1c…dd10](https://testnet.monadvision.com/address/0x3c55ca1c6aa03567c81441142f2d2af35832dd10).
+
+## Why it needs a blockchain (and cannot be built without one)
+
+**The product is not a threat list. It is a verdict that rival companies accept without trusting each
+other, where every participant has money at risk.** A list can live in any database. A verdict that
+competitors accept, that no one can quietly reverse, and that pays and punishes automatically needs a
+neutral settlement layer. That is what the chain is here.
+
+### The "remove the chain" test
+
+Take the chain out and every core mechanism stops working, not just gets slower:
+
+| Mechanism | On-chain today | Without a chain |
+|---|---|---|
+| Reporter bond, slashed only for *provable* fraud | `StakeVault` holds the MON, `ThreatCaseManager` slashes by rule | someone must hold rivals' money and decide who loses it, i.e. a custodian and a judge |
+| Auditor approval bond, slashed when the payload is inside the approved bytes | `ToolRegistry.approveVersion` locks it, slashing is automatic | a promise in a database row, with nothing to slash |
+| Vote bonds and rewards (no herding) | paid from an on-chain bounty pool fed by slashes | a company decides who was "coherent" and pays from its own account |
+| New auditors admitted by peers who lock a sponsor bond | `sponsorAuditor`, `finalizePeerAccreditation` | the operator picks auditors, which is exactly the trust problem |
+| Kill-switch that a single party cannot undo | lifting a revocation needs a case; arbitrator rulings wait out a public timelock | the operator (or whoever hacks or pressures it) flips a flag |
+| Council that cannot be quietly replaced | 2-of-3 + 2-day public `ROTATION_DELAY` | admin panel |
+| Proof of who decided what, forever | every report, vote, quarantine, ruling, accreditation is an event | editable logs |
+
+### Objections a jury will raise, answered
+
+* **"A shared database or API would do."** Then one company owns the database. Its competitors must
+  trust it not to block their tools, not to protect a partner, and not to get breached. Shai-Hulud
+  (Aug 2026) already spread through a central registry. And a database cannot hold bonds: the moment
+  money is at stake, the operator becomes a custodian and a court.
+* **"Sign the list and publish it in a transparency log (Sigstore/Rekor)."** A transparency log proves
+  *what* was published. It does not decide *whether* it is true, cannot lock or slash a bond, cannot run
+  an appeal, and cannot stop the signer from issuing a new, contradicting list tomorrow.
+* **"A consortium of companies could run it together."** That needs a legal agreement, an operator and
+  an admission process for every new member. Here a new company joins by pointing a proxy at any RPC
+  (no sign-up, no API key), and a new auditor joins by being vouched for on-chain. Reading never writes,
+  so who uses which tool stays private.
+* **"Socket already shares threat intel."** Socket is one company's verdict on packages. There is no
+  bond, no slashing of a wrong call, no appeal, and no way for a rival to check the process. AgentShield
+  makes the *process* the shared object, not the result.
+* **"Why Monad?"** Speed is part of the security: on testnet the other companies were protected 1-5 s
+  after the quarantine was confirmed (bounded by our 2 s polling on a public RPC; 200-400 ms against a
+  local node), so the window for a poisoned tool is seconds, not a release cycle. Low fees make small per-vote and
+  per-report bonds practical, so the incentives work at the size of a single report.
+
+### What the chain does and does not do
+
+* **On-chain:** tool and version registry (content hashes), approvals with bonds, threat cases, votes,
+  quarantine and revocation, appeals (ERC-792), auditor accreditation, all money (6 contracts).
+* **Off-chain, on purpose:** the proxy. It only *reads* the chain (several RPCs, most restrictive answer
+  wins, fail-closed when stale), so it adds no gas, no latency on tool calls, and leaks no usage data.
 
 ## What is different (vs. scanners, pinning proxies, AEGIS, ERC-8257)
 
@@ -44,7 +103,7 @@ Both demos ran on-chain against these contracts (Dec 5 2026). Connected proxies 
 | Privacy of who uses what | local | n/a | **proxies are read-only on chain**, usage never written |
 | Stale chain view | n/a | n/a | **freshness-bounded fail-closed** |
 | Code-only rug pull (manifest unchanged, e.g. postmark-mcp) | no | no | **package-hash check + artifact-scoped kill-switch** |
-| Sybil auditors | n/a | stake only | **stake + 2-of-3 accreditation (revocable)** |
+| Sybil auditors | n/a | stake only | **stake + peer accreditation: 2 auditors vouch with their own bond, 2-day public delay, council veto only** |
 | Stolen publisher key + one careless auditor | n/a | n/a | **update cooling-off window before an approval takes effect** |
 | Lying or rate-limited RPC | n/a | n/a | **multi-RPC reads, most restrictive answer wins** |
 | Look-alike / swapped endpoint | n/a | n/a | **domain binding via `/.well-known/agentshield.json`** |
@@ -66,6 +125,10 @@ Design choices worth knowing:
   packages the proxy also hashes the exact file it executes and compares it with the on-chain
   `packageHash`. A code-only change (same manifest, new code) is reported and revoked by its
   **artifact hash**, so the clean release with the same manifest keeps working everywhere.
+* **Auditors admit auditors.** Staking alone does not make you an auditor. Two accredited auditors
+  must vouch for a candidate by each locking a sponsor bond (`sponsorAuditor`); after a public 2-day
+  delay anyone finalizes it. Sponsors stay on the hook for 30 days: if the newcomer is slashed, their
+  bonds go to the bounty pool. The council only bootstraps the first auditors and can veto.
 * **Auditor quorum quarantines on its own.** Two accredited auditors voting Upheld freeze the version
   network-wide for the appeal window. The council is only needed for emergencies and appeals.
 * **No publisher onboarding needed.** `importErc8257Tool` pulls any ERC-8257 tool in one
@@ -89,7 +152,7 @@ Design choices worth knowing:
 
 ```
 contracts/          Foundry project (src, test, script/Deploy.s.sol)
-  src/SecurityCouncil.sol     M-of-N council (emergency quarantine, accreditation)
+  src/SecurityCouncil.sol     M-of-N council (bootstrap, emergency quarantine, accreditation veto)
   src/CouncilArbitrator.sol   default ERC-792 arbitrator: council rulings behind a public timelock
   src/StakeVault.sol          auditor stake, reporter/challenge bonds, bounty pool, slashing
   src/ToolRegistry.sol        content-addressed versions, approval bonds, ERC-8257 import, community listing
@@ -111,7 +174,7 @@ Requires Node 22+. Foundry is optional because Hardhat 3 runs the same forge-std
 ```bash
 npm install && npm --prefix dashboard install
 npm run build:contracts          # compile + export ABIs
-npm run test:contracts           # 35 Solidity tests incl. vault invariant + fuzz (or: npm run test:forge)
+npm run test:contracts           # 41 Solidity tests incl. vault invariant + fuzz (or: npm run test:forge)
 npm run test:ts                  # 8 TypeScript tests
 
 npm run local                    # chain + deploy + MCP server + setup + 3 proxies + dashboard (any OS)
@@ -200,8 +263,11 @@ npm run testnet:demo2
 Alternative with Foundry only:
 `cd contracts && COUNCIL_1=0x.. COUNCIL_2=0x.. COUNCIL_3=0x.. forge script script/Deploy.s.sol --rpc-url monad_testnet --broadcast --private-key $DEPLOYER_KEY`
 
-Untested caveat: the testnet run has not been executed yet. The dashboard reads logs in 100-block
-chunks on chain 10143 to stay inside typical `eth_getLogs` range limits.
+Monad specifics we hit and handled: an EOA holding less than 10 MON may move MON only once every 3
+blocks ([reserve balance](https://docs.monad.xyz/developer-essentials/reserve-balance)), so
+`fund-roles` and `send()` space value transfers and check every receipt; gas is charged on the gas
+limit, so budget about 0.03-0.05 MON per transaction. The dashboard reads logs in 100-block chunks to
+stay inside typical `eth_getLogs` range limits.
 
 ## Use the proxy with a real agent
 

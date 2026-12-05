@@ -8,7 +8,7 @@ Bu belge üç soruyu cevaplıyor:
 
 Kod incelemesi bu repodaki kontratlar, proxy ve parametreler üzerinden yapıldı. Rakip bilgileri web araştırmasından geliyor, kaynaklar en sonda.
 
-> **Güncelleme (aynı gün):** Z1, Z2, Z3, Z4 ve Z7 bu turda kapatıldı. Ayrıntılar §6'da.
+> **Güncelleme (aynı gün):** Z1-Z10 kapatıldı veya büyük ölçüde kapatıldı. Ayrıntılar §6, §7 ve §8'de. Kalanlar §5'te.
 
 ---
 
@@ -56,7 +56,7 @@ Kod incelemesi bu repodaki kontratlar, proxy ve parametreler üzerinden yapıld�
 | **Z2** | Sybil denetçiler: 0.02 MON yatıran herkes denetçi olabiliyordu. Kukla bir denetçi zararlı sürümü onaylayabilir, iki kukla meşru bir sürümü iptal ettirebilirdi | ✅ Kapatıldı: akreditasyon + her oyda kilitlenen oy teminatı ve nihai karara ters oy verene ceza (Kleros tarzı tutarlılık). Teminat ağırlığı bilerek yok: akreditasyon varken ağırlık balinaya güç verir |
 | **Z3** | Kanıt paketi `file://` ile ihbarcının diskinde kalıyordu, başka kurumdaki denetçi göremiyordu | ✅ Kapatıldı (HTTP ve içerik adresli). IPFS sabitleme açık |
 | **Z4** | Tek RPC: Monad RPC'si 429 verince her şey fail-closed oluyordu. Tek RPC yalan da söyleyebilir | ✅ Kapatıldı (çoklu RPC, en kısıtlayıcı cevap) |
-| **Z5** | Merkezi 2/3 konsey | ✅ Büyük ölçüde kapatıldı: normal akışta konsey yok (denetçi çoğunluğu otomatik karantina). İtirazlar artık değiştirilebilir bir **ERC-792 hakemine** gidiyor (Kleros ile uyumlu arayüz). Varsayılan hakem konsey, ama **açık zaman kilidinin** arkasında: karar önce kuyruğa girer, herkes görür, süre dolmadan uygulanamaz, üye onayını geri çekebilir. **Konsey üyeliği de zaman kilitli:** bir üye ancak 2/3 onay ve **2 günlük açık bekleme süresi** sonunda değiştirilebilir (`SecurityCouncil.confirmRotation` / `executeRotation`); herkes değişikliği önceden görür. Kalan: akreditasyonun konseyden alınması |
+| **Z5** | Merkezi 2/3 konsey | ✅ Büyük ölçüde kapatıldı: normal akışta konsey yok (denetçi çoğunluğu otomatik karantina). İtirazlar artık değiştirilebilir bir **ERC-792 hakemine** gidiyor (Kleros ile uyumlu arayüz). Varsayılan hakem konsey, ama **açık zaman kilidinin** arkasında: karar önce kuyruğa girer, herkes görür, süre dolmadan uygulanamaz, üye onayını geri çekebilir. **Konsey üyeliği de zaman kilitli:** bir üye ancak 2/3 onay ve **2 günlük açık bekleme süresi** sonunda değiştirilebilir (`SecurityCouncil.confirmRotation` / `executeRotation`); herkes değişikliği önceden görür. **Akreditasyon da artık konseyde değil:** yeni denetçiyi akredite 2 denetçi kendi teminatını (`sponsorBond`) kilitleyerek kefil olur, 2 günlük açık bekleme sonunda herkes kesinleştirebilir (`sponsorAuditor` / `finalizePeerAccreditation`). Kefil olunan denetçi 30 gün içinde ceza alırsa kefillerin teminatı ödül havuzuna gider. Konseyin rolü ilk denetçileri başlatmak ve veto etmek |
 | **Z6** | Teşvikler: denetçiye oy ücreti yok, ödül sabit | ✅ Kapatıldı: nihai kararla tutarlı oy veren denetçi teminatını geri alır + havuzdan ödül alır, itirazda hakemin bozduğu oyun teminatı havuza gider. **İtiraz olmayan davada azınlıkta kalan dürüst denetçi ceza almaz** (teminatı geri, ödül yok): ceza sadece hakemin bozduğu oya. Böylece denetçiler çoğunluğa uymaya (sürü davranışı) itilmez. Havuz bozulan oylar, kaybedilen itirazlar ve sahte ihbarlarla kendini besler |
 | **Z7** | Geri dönüş endpoint'i yayıncının kontrolünde, aynı URL'nin arkasında kod değişebilir | ✅ Kapatıldı (geri dönülen paketin hash'i doğrulanıyor) |
 | **Z8** | Proxy entegrasyon testi ve kontrat invariant testi yok | ✅ Büyük ölçüde kapatıldı: kasa için **invariant testi** (rastgele işlem dizilerinde kasadaki her wei birine ya da ödül havuzuna kayıtlı; para yaratılmıyor, kaybolmuyor) ve **fuzz testleri** (ceza kilitli tutarı aşamaz, ödül havuzu aşamaz), 256'şar deneme. 4 uçtan uca demo var. Kalan: proxy entegrasyon testleri |
@@ -83,11 +83,10 @@ Rakiplerde bulunmayan dört somut özellik:
 
 | # | İyileştirme | Kapattığı zayıflık |
 |---|---|---|
-| 1 | **Akreditasyonun DAO/denetçi oyuna taşınması** (konsey rotasyonu zaman kilidiyle yapıldı) | Z5 |
-| 2 | **Gerçek Kleros veya UMA adaptörü** (arayüz hazır, Monad'da henüz yok) | Z5 |
-| 3 | **Proxy entegrasyon testleri** (kasa invariant ve fuzz testleri yapıldı) | Z8 |
-| 4 | **IPFS'e kanıt sabitleme** (bugün HTTP + içerik adresli) | Z3 |
-| 5 | **npm `integrity` / OCI digest doğrudan desteği** (bugün yerel dosya SHA-256) | Z1 |
+| 1 | **Gerçek Kleros veya UMA adaptörü** (arayüz hazır, Monad'da henüz yok) | Z5 |
+| 2 | **Proxy entegrasyon testleri** (kasa invariant ve fuzz testleri yapıldı) | Z8 |
+| 3 | **IPFS'e kanıt sabitleme** (bugün HTTP + içerik adresli) | Z3 |
+| 4 | **npm `integrity` / OCI digest doğrudan desteği** (bugün yerel dosya SHA-256) | Z1 |
 
 ---
 
@@ -126,7 +125,41 @@ Test durumu: 35 Solidity testi (3'ü invariant/fuzz) ve 8 TypeScript testi geçi
 
 ---
 
-## 8. Neden blokzincir? ("Bunu bir veritabanı yapamaz mı?")
+## 8. Üçüncü tur: akreditasyon konseyden alındı (5 Aralık 2026)
+
+Jürinin "konsey hâlâ kapıyı tutuyor, bu merkezi değil mi?" sorusuna cevap. Yeni denetçi kabulü artık **denetçilerin kendi işi** ve parası riske atılarak yapılıyor:
+
+| Adım | Ne oluyor | Kontrat |
+|---|---|---|
+| 1 | Aday stake yatırır (`joinAuditors`). Bu tek başına denetçi yapmaz | `StakeVault` |
+| 2 | Akredite **2 denetçi** kefil olur, her biri kendi taban stake'i kadar teminat kilitler | `sponsorAuditor` |
+| 3 | **2 günlük açık bekleme**: herkes zincirde görür, konsey 2/3 ile veto edebilir | `PeerAccreditationQueued` olayı |
+| 4 | Süre dolunca **herkes** kesinleştirir | `finalizePeerAccreditation` |
+| 5 | Kefil teminatı **30 gün** kilitli kalır. Bu sürede kefil olunan denetçi ceza alırsa kefillerin teminatı ödül havuzuna gider | `releaseSponsorship`, `slashCount` |
+
+**Neden zincir şart:** Kefaletin değeri, teminatın tarafsız bir yerde kilitli olması ve cezanın kimsenin onayına bağlı olmadan otomatik kesilmesi. Merkezi bir sunucuda "kefil oldum" sadece bir satır olurdu.
+
+**Sybil maliyeti:** Kukla bir denetçi sokmak için iki gerçek denetçinin 30 gün boyunca para kilitlemesi ve 2 günlük açık bekleme süresinden veto yemeden geçmek gerekiyor. Kukla ceza alırsa kefiller de kaybediyor.
+
+**Konseyin kalan rolü:** ilk denetçileri başlatmak, kabulü veto etmek veya akreditasyonu geri almak, acil karantina. Bunların hepsi 2/3 eşikli, üyelik değişimi de 2 gün zaman kilitli.
+
+Testler: `test_PeerSponsorsAccreditAfterPublicDelay`, `test_CouncilVetoCancelsPendingPeerAccreditation`, `test_SponsorsLoseBondWhenSponsoredAuditorIsSlashed`, `test_SponsorBondReturnedAfterCleanLockPeriod`, `test_WithdrawnSponsorshipCancelsPendingAccreditation`, `test_OnlyAccreditedAuditorsSponsorAndNoSelfSponsor`.
+
+Test durumu: **41 Solidity testi** (3'ü invariant/fuzz) ve 8 TypeScript testi geçiyor.
+
+### Rakip taraması (tekrar, 5 Aralık 2026)
+
+Aynı işi yapan bir proje bulunamadı:
+
+- **"Kill switch" ürünleri** (Speakeasy, Aembit): tek şirketin gateway'inde bir kullanıcının veya oturumun erişimini keser. Aracın zararlı sürümünü kurumlar arası iptal etmez, zincir yok.
+- **Attested Tool-Server Admission** (arXiv 2605.24248, `mcp-attested`): sunucunun imzalı izin belgesini tek kurumun sabitlediği güven köküne göre doğrular. Zincir dışı, tek kurum, iptal ileriki iş olarak bırakılmış.
+- **AEGIS (Base):** denetçi kaydı, stake ve itiraz açma var. Ceza kuralı, iptal ve kurumlar arası kill-switch hâlâ tarif edilmiyor.
+
+AgentShield'e özgü olanlar: kurumlar arası iptal, bir şirketin tespitinin bir saniye içinde diğerlerini koruması, objektif ceza kuralı, otomatik güvenli geri dönüş ve denetçilerin parasıyla kefil olduğu kabul süreci.
+
+---
+
+## 9. Neden blokzincir? ("Bunu bir veritabanı yapamaz mı?")
 
 | Proje neye ihtiyaç duyuyor | Merkezi sunucuyla | Zincirde (AgentShield) |
 |---|---|---|
@@ -136,7 +169,9 @@ Test durumu: 35 Solidity testi (3'ü invariant/fuzz) ve 8 TypeScript testi geçi
 | **Sansüre direnç** | Yayıncı tehdit eder veya para verirse iptal sessizce kalkabilir | Kaldırmak için dava süreci gerekiyor. Hakem kararı bile açık zaman kilidinden geçiyor |
 | **Okuyan için izin gerekmemesi** | API anahtarı, hesap, kesinti | Proxy herhangi bir RPC'den okur, birden fazla RPC ile çapraz kontrol eder, zincire hiçbir şey yazmaz (gizlilik) |
 | **Başka standartlarla birleşmek** | Entegrasyon anlaşması gerekir | ERC-8257 kayıtları izin gerekmeden içe aktarılır, ERC-792 hakemleri (Kleros) takılabilir |
-| **Hız** | Hızlı | Monad'ın ~1 sn kesinliği sayesinde B şirketi ~0,5-1 sn'de korunuyor. Düşük gas küçük teminatları mümkün kılıyor |
+| **Hız** | Hızlı | Monad'ın hızlı kesinliği sayesinde diğer şirketler testnet'te karantinadan 1-5 sn sonra korundu (genel RPC ve 2 sn'lik yoklama ile; yerel düğümde 200-400 ms). Düşük gas küçük teminatları mümkün kılıyor |
+
+**"Zinciri çıkar" testi:** Zincir kaldırılırsa sistem yavaşlamaz, **çalışmaz hâle gelir**. İhbarcı, denetçi, kefil ve itiraz edenin teminatlarını birinin emanet tutması ve kimin kaybettiğine onun karar vermesi gerekir. Bu da tam olarak çözmeye çalıştığımız güven sorunudur. Şeffaflık kaydı (Sigstore/Rekor) neyin yayımlandığını kanıtlar ama doğru olup olmadığına karar veremez, teminat tutamaz, itiraz yürütemez. Konsorsiyum veritabanı ise her yeni üye için hukuki anlaşma ve bir işletmeci ister. Burada yeni şirket sadece bir RPC'ye bağlanır, yeni denetçi zincirde kefaletle girer.
 
 **Dürüst sınır:** Sadece "tehdit listesini paylaşmak" merkezi bir servisle de yapılabilir (Socket bunu yapıyor). Zincir olmadan yapılamayan şey, **birbirine güvenmeyen rakiplerin, para riske atılarak işleyen ve kimsenin sahibi olmadığı bir karar sürecini** paylaşmasıdır. AgentShield'in değeri bu süreçte. Konsey hâlâ güvenilen bir küme, ama yetkisi süreli karantina ile sınırlı ve itiraz kararları zaman kilitli, açık ve değiştirilebilir bir hakeme bağlı.
 
@@ -149,6 +184,8 @@ Test durumu: 35 Solidity testi (3'ü invariant/fuzz) ve 8 TypeScript testi geçi
 - proof-of-agent: https://github.com/proof-of-agent/protocol
 - Trustworthy MCP Registry (Sigstore/Rekor): https://www.mdpi.com/1999-5903/18/5/243
 - MCPThreatHive: https://arxiv.org/pdf/2604.13849 · MCP-38 taksonomisi: https://arxiv.org/pdf/2603.18063
+- Attested Tool-Server Admission: https://arxiv.org/abs/2605.24248
+- Kill switch örnekleri: https://www.speakeasy.com/blog/release-kill-switches · https://aembit.io/blog/introducing-the-ai-agent-kill-switch-instant-single-user-revocation/
 - Shai-Hulud ve MCP Registry: https://www.ox.security/blog/shai-hulud-outbreak-debrief-the-worm-evolves-into-mcp/
 - postmark-mcp ve rug pull: https://buglens.app/blog/mcp-server-security-tool-poisoning-rug-pulls-2026/
 - NSA MCP rehberi: https://www.nsa.gov/Portals/75/documents/Cybersecurity/CSI_MCP_SECURITY.pdf
