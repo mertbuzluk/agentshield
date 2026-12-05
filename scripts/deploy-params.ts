@@ -12,5 +12,6 @@ export const PARAMS = {
   auditorQuorum: Number(env("AUDITOR_QUORUM", "2")),
   votingPeriod: BigInt(env("VOTING_PERIOD", "86400")),
   challengeWindow: BigInt(env("CHALLENGE_WINDOW", "20")),
+  updateDelay: BigInt(env("UPDATE_DELAY", "30")),
   maxQuarantine: BigInt(env("MAX_QUARANTINE", String(7 * 86400))),
 };

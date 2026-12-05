@@ -11,3 +11,6 @@ dashboard/dist/
 dashboard/public/deployment.json
 .env
 logs/
+demo-server/mailer/current.mjs
+node_modules
+dashboard/node_modules

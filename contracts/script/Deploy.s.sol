@@ -21,11 +21,11 @@ contract Deploy is Script {
 
         vm.startBroadcast();
         SecurityCouncil council = new SecurityCouncil(members, 2);
-        StakeVault vault = new StakeVault(0.1 ether);
-        ToolRegistry registry = new ToolRegistry(vault, 1, 0.05 ether);
+        StakeVault vault = new StakeVault(0.02 ether, council);
+        ToolRegistry registry = new ToolRegistry(vault, 1, 0.01 ether, uint64(vm.envOr("UPDATE_DELAY", uint256(600))));
         GlobalRevocation revocation = new GlobalRevocation(council, registry, 7 days);
         ThreatCaseManager cases = new ThreatCaseManager(
-            vault, registry, revocation, council, 0.05 ether, 0.05 ether, 0.02 ether, 2, votingPeriod, challengeWindow
+            vault, registry, revocation, council, 0.01 ether, 0.01 ether, 0.005 ether, 2, votingPeriod, challengeWindow
         );
         vault.setManager(address(registry), true);
         vault.setManager(address(cases), true);

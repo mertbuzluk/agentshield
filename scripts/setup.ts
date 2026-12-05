@@ -34,6 +34,14 @@ for (const r of ["auditor1", "auditor2", "carelessAuditor"] as const) {
   if (!isAud) await send(dep, keys[r], `${r} joinAuditors (stake ${mon(minStake + approvalBond * 2n)})`, { ...V, functionName: "joinAuditors", value: minStake + approvalBond * 2n });
 }
 
+step(0, "Security council accredits the auditors (2-of-3): staking alone does not make you an auditor");
+for (const r of ["auditor1", "auditor2", "carelessAuditor"] as const) {
+  const ok = (await pub.readContract({ ...V, functionName: "accredited", args: [addr(keys[r])] })) as boolean;
+  if (ok) continue;
+  for (const c of ["council1", "council2"] as const)
+    await send(dep, keys[c], `${c} accredits ${r}`, { ...V, functionName: "setAccreditation", args: [addr(keys[r]), true] });
+}
+
 step(0, "Auditor1 reviews 1.0 and signs an approval (locks approval bond)");
 if (st !== 2) await send(dep, keys.auditor1, "auditor1 approveVersion(1.0)", { ...R, functionName: "approveVersion", args: [v10, v10, "ipfs://audit-report-acme-1.0"] });
 await send(dep, keys.deployer, `fund bounty pool ${mon(PARAMS.reporterReward * 4n)}`, { ...V, functionName: "fundBountyPool", value: PARAMS.reporterReward * 4n });

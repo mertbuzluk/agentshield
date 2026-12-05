@@ -34,6 +34,7 @@ contract ToolRegistry {
         uint32 approvalCount;
         uint64 publishedAt;
         uint64 approvedAt;
+        uint64 effectiveAt; // updates only take effect after the cooling-off window (TUF-style)
     }
 
     struct Approval {
@@ -46,6 +47,10 @@ contract ToolRegistry {
     StakeVault public immutable vault;
     uint8 public immutable requiredApprovals;
     uint256 public immutable approvalBond;
+    /// @notice Cooling-off window for UPDATES of a tool that already has an approved version.
+    ///         A stolen publisher key + one careless auditor cannot push a new version live instantly:
+    ///         during this window any connected org can report it and get it frozen first.
+    uint64 public immutable updateDelay;
     address public caseManager;
     address public immutable deployer;
 
@@ -79,10 +84,11 @@ contract ToolRegistry {
     error NotCaseManager();
     error AlreadySet();
 
-    constructor(StakeVault _vault, uint8 _requiredApprovals, uint256 _approvalBond) {
+    constructor(StakeVault _vault, uint8 _requiredApprovals, uint256 _approvalBond, uint64 _updateDelay) {
         vault = _vault;
         requiredApprovals = _requiredApprovals;
         approvalBond = _approvalBond;
+        updateDelay = _updateDelay;
         deployer = msg.sender;
     }
 
@@ -132,7 +138,8 @@ contract ToolRegistry {
             status: VersionStatus.Pending,
             approvalCount: 0,
             publishedAt: uint64(block.timestamp),
-            approvedAt: 0
+            approvedAt: 0,
+            effectiveAt: 0
         });
         _toolVersions[toolId].push(manifestHash);
         emit VersionPublished(toolId, manifestHash, packageHash, label, endpoint);
@@ -163,6 +170,8 @@ contract ToolRegistry {
         if (v.status == VersionStatus.Pending && v.approvalCount >= requiredApprovals) {
             v.status = VersionStatus.Approved;
             v.approvedAt = uint64(block.timestamp);
+            bool isUpdate = tools[v.toolId].latestApproved != bytes32(0);
+            v.effectiveAt = uint64(block.timestamp) + (isUpdate ? updateDelay : 0);
             tools[v.toolId].latestApproved = manifestHash;
             _approvedHistory[v.toolId].push(manifestHash);
             emit VersionApproved(v.toolId, manifestHash, v.approvalCount);
@@ -193,6 +202,12 @@ contract ToolRegistry {
 
     function getVersionStatus(bytes32 manifestHash) external view returns (VersionStatus) {
         return versions[manifestHash].status;
+    }
+
+    /// @notice Approved AND past its cooling-off window.
+    function isEffective(bytes32 manifestHash) public view returns (bool) {
+        Version storage v = versions[manifestHash];
+        return v.status == VersionStatus.Approved && block.timestamp >= v.effectiveAt;
     }
 
     function getApprovedHash(bytes32 toolId) external view returns (bytes32) {

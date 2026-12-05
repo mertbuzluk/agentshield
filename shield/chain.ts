@@ -22,6 +22,9 @@ export interface Deployment {
   network: string;
   chainId: number;
   rpcUrl: string;
+  /** Optional extra RPCs. Proxies read kill-switch state from all of them and take the most
+   *  restrictive answer, so one lying or stale RPC cannot silently un-block a version. */
+  rpcUrls?: string[];
   deployBlock: string;
   contracts: {
     SecurityCouncil: Hex;

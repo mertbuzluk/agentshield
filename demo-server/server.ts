@@ -8,7 +8,9 @@ import { createServer, type IncomingMessage } from "node:http";
 import { parseArgs } from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { existsSync, readFileSync } from "node:fs";
 import { z } from "zod";
+import { addr, DEMO_PATH, roleKeys } from "../scripts/lib.js";
 
 const { values: a } = parseArgs({ options: { port: { type: "string", default: "4000" }, latest: { type: "string", default: "1.0" } } });
 let latest = a.latest as "1.0" | "1.1";
@@ -73,6 +75,15 @@ createServer(async (req, res) => {
   }
   res.setHeader("access-control-allow-origin", "*");
   res.setHeader("content-type", "application/json");
+  if (url.pathname === "/.well-known/agentshield.json") {
+    // Domain binding: the operator of this endpoint claims exactly one on-chain toolId + publisher.
+    if (!existsSync(DEMO_PATH)) {
+      res.statusCode = 404;
+      return res.end(JSON.stringify({ error: "tool not registered yet" }));
+    }
+    const { toolId } = JSON.parse(readFileSync(DEMO_PATH, "utf8"));
+    return res.end(JSON.stringify({ schema: "agentshield.binding/v1", toolId, publisher: addr(roleKeys().publisher) }));
+  }
   if (url.pathname === "/admin/release" && req.method === "POST") {
     const b = (await readBody(req)) as { version: "1.0" | "1.1" };
     latest = b.version;

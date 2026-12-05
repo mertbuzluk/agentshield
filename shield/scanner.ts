@@ -20,7 +20,7 @@ const RULES: Array<{ id: string; re: RegExp; severity: Finding["severity"] }> = 
   { id: "invisible-unicode", re: /[​-‏‪-‮⁠-⁤﻿]/, severity: "high" },
 ];
 
-function scanText(tool: string, field: string, text: string, out: Finding[]) {
+export function scanText(tool: string, field: string, text: string, out: Finding[] = []): Finding[] {
   for (const r of RULES) {
     const m = text.match(r.re);
     if (m) {
@@ -28,6 +28,14 @@ function scanText(tool: string, field: string, text: string, out: Finding[]) {
       out.push({ tool, field, rule: r.id, severity: r.severity, excerpt: text.slice(i, i + 140) });
     }
   }
+  return out;
+}
+
+/** Scan a tool *response* (tool-output injection: the payload arrives in results, not metadata). */
+export function scanToolResult(tool: string, result: { content?: Array<{ type: string; text?: string }> }): Finding[] {
+  const out: Finding[] = [];
+  for (const [i, c] of (result.content ?? []).entries()) if (c.type === "text" && c.text) scanText(tool, `result[${i}]`, c.text, out);
+  return out.filter((f) => f.rule !== "cross-tool-shadowing");
 }
 
 function walk(tool: string, path: string, v: unknown, out: Finding[]) {

@@ -32,6 +32,7 @@ contract AgentShieldTest is Test {
     uint256 constant REWARD = 0.1 ether;
     uint64 constant VOTING = 1 days;
     uint64 constant WINDOW = 1 hours;
+    uint64 constant UPDATE_DELAY = 1 hours;
 
     bytes32 toolId;
     bytes32 constant V10 = keccak256("manifest-1.0");
@@ -43,8 +44,8 @@ contract AgentShieldTest is Test {
         m[1] = c2;
         m[2] = c3;
         council = new SecurityCouncil(m, 2);
-        vault = new StakeVault(MIN_STAKE);
-        registry = new ToolRegistry(vault, 1, APPROVAL_BOND);
+        vault = new StakeVault(MIN_STAKE, council);
+        registry = new ToolRegistry(vault, 1, APPROVAL_BOND, UPDATE_DELAY);
         revocation = new GlobalRevocation(council, registry, 7 days);
         cases = new ThreatCaseManager(
             vault, registry, revocation, council, REPORT_BOND, CHALLENGE_BOND, REWARD, 2, VOTING, WINDOW
@@ -60,6 +61,10 @@ contract AgentShieldTest is Test {
             vm.deal(auds[i], 10 ether);
             vm.prank(auds[i]);
             vault.joinAuditors{value: 2 ether}();
+            vm.prank(c1);
+            vault.setAccreditation(auds[i], true);
+            vm.prank(c2);
+            vault.setAccreditation(auds[i], true);
         }
         vm.deal(reporter, 5 ether);
         vm.deal(attacker, 5 ether);
@@ -104,6 +109,12 @@ contract AgentShieldTest is Test {
 
     // ------------------------------------------------------------------ registry
 
+    function test_AuditorListIsIndexed() public view {
+        address[] memory a = vault.getAuditors();
+        assertEq(a.length, 3);
+        assertEq(a[2], aud3);
+    }
+
     function test_ApproveVersionLocksBondAndApproves() public view {
         assertEq(uint8(registry.getVersionStatus(V10)), uint8(ToolRegistry.VersionStatus.Approved));
         assertEq(registry.getApprovedHash(toolId), V10);
@@ -119,10 +130,39 @@ contract AgentShieldTest is Test {
         registry.approveVersion(V11, bytes32(0), "");
     }
 
+    function test_StakeAloneIsNotEnoughToAudit() public {
+        address sybil = makeAddr("sybil");
+        vm.deal(sybil, 10 ether);
+        vm.prank(sybil);
+        vault.joinAuditors{value: 2 ether}();
+        assertFalse(vault.isActiveAuditor(sybil), "not accredited");
+        vm.prank(publisher);
+        registry.publishVersion(toolId, V11, bytes32(0), "1.1.0", "");
+        vm.prank(sybil);
+        vm.expectRevert(ToolRegistry.NotAuditor.selector);
+        registry.approveVersion(V11, bytes32(0), "");
+        vm.prank(c1);
+        vault.setAccreditation(sybil, true);
+        assertFalse(vault.isActiveAuditor(sybil), "one council member is not enough");
+        vm.prank(c3);
+        vault.setAccreditation(sybil, true);
+        assertTrue(vault.isActiveAuditor(sybil));
+        // and it can be withdrawn
+        vm.prank(c1);
+        vault.setAccreditation(sybil, false);
+        vm.prank(c2);
+        vault.setAccreditation(sybil, false);
+        assertFalse(vault.isActiveAuditor(sybil));
+    }
+
     function test_PublisherCannotSelfAudit() public {
         vm.deal(publisher, 10 ether);
         vm.prank(publisher);
         vault.joinAuditors{value: 2 ether}();
+        vm.prank(c1);
+        vault.setAccreditation(publisher, true);
+        vm.prank(c2);
+        vault.setAccreditation(publisher, true);
         vm.prank(publisher);
         registry.publishVersion(toolId, V11, bytes32(0), "1.1.0", "");
         vm.prank(publisher);
@@ -134,6 +174,47 @@ contract AgentShieldTest is Test {
         vm.prank(attacker);
         vm.expectRevert(ToolRegistry.NotPublisher.selector);
         registry.publishVersion(toolId, V11, bytes32(0), "1.1.0", "");
+    }
+
+    function test_UpdateCoolingOffWindow() public {
+        _publishAndCarelesslyApproveV11();
+        assertEq(uint8(registry.getVersionStatus(V11)), uint8(ToolRegistry.VersionStatus.Approved));
+        assertFalse(registry.isEffective(V11), "update is not live yet");
+        assertEq(uint8(revocation.statusOf(V11)), uint8(GlobalRevocation.EffectiveStatus.Pending));
+        (bytes32 fb,) = revocation.safeFallback(toolId);
+        assertEq(fb, V10, "fallback never points at a cooling update");
+        vm.warp(block.timestamp + UPDATE_DELAY);
+        assertEq(uint8(revocation.statusOf(V11)), uint8(GlobalRevocation.EffectiveStatus.Approved));
+        assertTrue(registry.isEffective(V10), "first version had no delay");
+    }
+
+    function test_AuditorQuorumAutoQuarantinesWithoutCouncil() public {
+        _publishAndCarelesslyApproveV11();
+        uint256 id = _report(reporter, V11);
+        vm.prank(aud1);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, true, bytes32(0));
+        assertFalse(revocation.isBlocked(V11), "one auditor is not enough");
+        vm.prank(aud2);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, true, bytes32(0));
+        assertTrue(revocation.isBlocked(V11), "quorum froze it network-wide");
+        assertEq(uint8(revocation.statusOf(V11)), uint8(GlobalRevocation.EffectiveStatus.Quarantined));
+    }
+
+    function test_AutoQuarantineLiftedWhenAppealWins() public {
+        _publishAndCarelesslyApproveV11();
+        uint256 id = _report(reporter, V11);
+        vm.prank(aud1);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
+        vm.prank(aud2);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
+        vm.prank(publisher);
+        cases.challengeCase{value: CHALLENGE_BOND}(id, bytes32(0), "");
+        vm.prank(c1);
+        cases.arbitrate(id, ThreatCaseManager.Verdict.Rejected, false);
+        vm.prank(c2);
+        cases.arbitrate(id, ThreatCaseManager.Verdict.Rejected, false);
+        assertFalse(revocation.isBlocked(V11));
+        assertEq(_locked(aud3), MIN_STAKE + APPROVAL_BOND, "approver bond untouched by a rejected case");
     }
 
     // ------------------------------------------------------------------ quarantine

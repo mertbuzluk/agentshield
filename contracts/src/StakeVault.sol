@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {SecurityCouncil} from "./SecurityCouncil.sol";
+
 /// @title StakeVault
 /// @notice Holds auditor stakes, reporter bonds and publisher challenge bonds in native MON.
 ///         Balances are split into `free` (withdrawable) and `locked` (at risk in an obligation).
@@ -18,6 +20,15 @@ contract StakeVault {
     mapping(address => Account) public accounts;
     mapping(address => bool) public isManager;
     mapping(address => bool) public isAuditor;
+    address[] internal _auditorList;
+    mapping(address => bool) internal _everJoined; // every address that ever joined (for dashboards / indexers)
+    /// @notice Sybil resistance: staking alone does not make you an auditor. An M-of-N council
+    ///         accreditation (KYB / track record off-chain) is required, and can be withdrawn.
+    SecurityCouncil public immutable council;
+    mapping(address => bool) public accredited;
+    mapping(bytes32 => mapping(address => bool)) public accreditConfirmed;
+    mapping(bytes32 => uint8) public accreditConfirmations;
+    mapping(address => uint256) public accreditNonce;
 
     event BondDeposited(address indexed account, uint256 amount);
     event StakeLocked(address indexed account, uint256 amount, bytes32 indexed ref);
@@ -29,6 +40,7 @@ contract StakeVault {
     event BountyFunded(address indexed from, uint256 amount);
     event BountyPaid(address indexed to, uint256 amount, bytes32 indexed ref);
     event ManagerSet(address indexed manager, bool enabled);
+    event AuditorAccredited(address indexed auditor, bool accredited);
 
     error NotOwner();
     error NotManager();
@@ -36,6 +48,8 @@ contract StakeVault {
     error AlreadyAuditor();
     error NotAuditor();
     error TransferFailed();
+    error NotCouncil();
+    error AlreadyConfirmed();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -47,9 +61,22 @@ contract StakeVault {
         _;
     }
 
-    constructor(uint256 _minAuditorStake) {
+    constructor(uint256 _minAuditorStake, SecurityCouncil _council) {
         owner = msg.sender;
         minAuditorStake = _minAuditorStake;
+        council = _council;
+    }
+
+    /// @notice Council member votes to (dis)accredit an auditor; applies at the council threshold.
+    function setAccreditation(address auditor, bool value) external {
+        if (!council.isMember(msg.sender)) revert NotCouncil();
+        bytes32 id = keccak256(abi.encode(auditor, value, accreditNonce[auditor]));
+        if (accreditConfirmed[id][msg.sender]) revert AlreadyConfirmed();
+        accreditConfirmed[id][msg.sender] = true;
+        if (++accreditConfirmations[id] < council.threshold()) return;
+        accreditNonce[auditor] += 1;
+        accredited[auditor] = value;
+        emit AuditorAccredited(auditor, value);
     }
 
     function setManager(address manager, bool enabled) external onlyOwner {
@@ -99,6 +126,10 @@ contract StakeVault {
         a.free -= minAuditorStake;
         a.locked += minAuditorStake;
         isAuditor[msg.sender] = true;
+        if (!_everJoined[msg.sender]) {
+            _everJoined[msg.sender] = true;
+            _auditorList.push(msg.sender);
+        }
         emit AuditorJoined(msg.sender, minAuditorStake);
         emit StakeLocked(msg.sender, minAuditorStake, keccak256("AUDITOR_BASE"));
     }
@@ -118,7 +149,7 @@ contract StakeVault {
 
     /// @notice An auditor is active while still holding at least the minimum locked stake.
     function isActiveAuditor(address account) public view returns (bool) {
-        return isAuditor[account] && accounts[account].locked >= minAuditorStake;
+        return isAuditor[account] && accredited[account] && accounts[account].locked >= minAuditorStake;
     }
 
     // ---------------------------------------------------------------- manager ops
@@ -163,6 +194,10 @@ contract StakeVault {
         bountyPool -= paid;
         accounts[to].free += paid;
         emit BountyPaid(to, paid, ref);
+    }
+
+    function getAuditors() external view returns (address[] memory) {
+        return _auditorList;
     }
 
     function balanceOf(address account) external view returns (uint256 free, uint256 locked) {

@@ -55,7 +55,7 @@ if (((await pub.readContract({ ...R, functionName: "getVersionStatus", args: [v1
   });
 const approved11 = (await pub.readContract({ ...R, functionName: "isApprover", args: [v11, addr(keys.carelessAuditor)] })) as boolean;
 if (!approved11)
-  await send(dep, keys.carelessAuditor, "carelessAuditor approveVersion(1.1)  (rubber-stamp, bond locked)", {
+  await send(dep, keys.carelessAuditor, "carelessAuditor approveVersion(1.1)  (rubber-stamp, bond locked; update enters its cooling-off window)", {
     ...R, functionName: "approveVersion", args: [v11, "0x" + "11".repeat(32), "ipfs://lazy-report"],
   });
 saveDemo({ ...demo, v11 });
@@ -97,7 +97,7 @@ for (const c of ["A", "B", "C"] as const) await agentSearch(c, "customer list ex
 console.log(`   ☠ exfiltration payloads total: ${await exfilCount()} (no new ones after quarantine)`);
 await pause();
 
-step(5, "Independent auditors verify the evidence bundle and vote (approver of 1.1 is excluded)");
+step(5, "Independent auditors verify the evidence bundle and vote (approver of 1.1 is excluded); their quorum alone also quarantines");
 const bundle = await http<EvidenceBundle>(`${PROXIES.A}/evidence/${v11}.json`);
 const check = verifyEvidence(bundle, { evidenceHash: rep.evidenceHash, reportedHash: v11 });
 const inManifest = scanManifest(bundle.observedManifest).length > 0 && JSON.stringify(m11) === JSON.stringify(bundle.observedManifest);

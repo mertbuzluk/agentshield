@@ -13,6 +13,8 @@ export interface EvidenceBundle {
   findings: Finding[];
   observedAt: string;
   observer: string;
+  /** code-level evidence: the executed artifact differs from the audited one while the manifest is identical */
+  observedPackage?: { hash: `0x${string}`; source: string; auditedHash: `0x${string}` };
 }
 
 export function buildEvidence(args: {
@@ -21,11 +23,13 @@ export function buildEvidence(args: {
   baseline: CanonicalManifest | null;
   findings: Finding[];
   observer: string;
+  observedPackage?: EvidenceBundle["observedPackage"];
 }): EvidenceBundle {
   return {
     schema: "agentshield.evidence/v1",
     toolId: args.toolId,
-    reportedHash: manifestHash(args.observed),
+    // a code-level report targets the artifact hash; a metadata report targets the manifest hash
+    reportedHash: args.observedPackage ? args.observedPackage.hash : manifestHash(args.observed),
     baselineHash: args.baseline ? manifestHash(args.baseline) : null,
     baselineManifest: args.baseline,
     observedManifest: args.observed,
@@ -33,6 +37,7 @@ export function buildEvidence(args: {
     findings: args.findings,
     observedAt: new Date().toISOString(),
     observer: args.observer,
+    ...(args.observedPackage ? { observedPackage: args.observedPackage } : {}),
   };
 }
 
@@ -50,9 +55,12 @@ export interface EvidenceCheck {
  *  reported hash is fabricated: it is objective proof of a false report (Demo 2). */
 export function verifyEvidence(b: EvidenceBundle, expected?: { evidenceHash?: string; reportedHash?: string }): EvidenceCheck {
   const problems: string[] = [];
-  const recomputed = manifestHash(b.observedManifest);
+  const recomputed = b.observedPackage
+    ? sha256Hex(b.observedPackage.source)
+    : manifestHash(b.observedManifest);
   if (recomputed !== b.reportedHash)
-    problems.push(`observedManifest hashes to ${recomputed}, but the report targets ${b.reportedHash}`);
+    problems.push(`${b.observedPackage ? "observedPackage.source" : "observedManifest"} hashes to ${recomputed}, but the report targets ${b.reportedHash}`);
+  if (b.observedPackage && b.observedPackage.hash !== b.reportedHash) problems.push("observedPackage.hash differs from reportedHash");
   if (expected?.reportedHash && expected.reportedHash.toLowerCase() !== b.reportedHash.toLowerCase())
     problems.push(`bundle targets ${b.reportedHash} but the on-chain case targets ${expected.reportedHash}`);
   if (b.baselineManifest && b.baselineHash && manifestHash(b.baselineManifest) !== b.baselineHash)

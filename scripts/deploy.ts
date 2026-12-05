@@ -27,8 +27,8 @@ async function deploy(name: string, abi: Abi, args: unknown[]): Promise<Hex> {
 console.log(`Deploying AgentShield to ${NETWORK} (chain ${base.chainId}) from ${w.account.address}`);
 const startBlock = await pub.getBlockNumber();
 const council = await deploy("SecurityCouncil", SecurityCouncilAbi as Abi, [[addr(keys.council1), addr(keys.council2), addr(keys.council3)], 2]);
-const vault = await deploy("StakeVault", StakeVaultAbi as Abi, [PARAMS.minAuditorStake]);
-const registry = await deploy("ToolRegistry", ToolRegistryAbi as Abi, [vault, PARAMS.requiredApprovals, PARAMS.approvalBond]);
+const vault = await deploy("StakeVault", StakeVaultAbi as Abi, [PARAMS.minAuditorStake, council]);
+const registry = await deploy("ToolRegistry", ToolRegistryAbi as Abi, [vault, PARAMS.requiredApprovals, PARAMS.approvalBond, PARAMS.updateDelay]);
 const revocation = await deploy("GlobalRevocation", GlobalRevocationAbi as Abi, [council, registry, PARAMS.maxQuarantine]);
 const cases = await deploy("ThreatCaseManager", ThreatCaseManagerAbi as Abi, [
   vault, registry, revocation, council,

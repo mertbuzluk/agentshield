@@ -206,6 +206,10 @@ contract ThreatCaseManager {
             c.payloadInManifest = verdict == Verdict.Upheld && c.inManifestVotes * 2 > c.upheldVotes;
             c.challengeEnds = uint64(block.timestamp) + challengeWindow;
             emit CaseDecided(caseId, verdict, c.challengeEnds);
+            if (verdict == Verdict.Upheld) {
+                // auditor quorum is enough to freeze the version network-wide during the appeal window
+                revocation.caseQuarantine(c.toolId, c.manifestHash, caseId, challengeWindow + 1 days);
+            }
         }
     }
 

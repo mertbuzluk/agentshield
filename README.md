@@ -12,6 +12,9 @@ proxy in a few hundred milliseconds.
 
 ## Live on Monad testnet (chain 10143)
 
+> These addresses run the **first contract version** (Demo 1 and 2). The hardening round of Dec 5
+> (accreditation, cooling-off, auto-quarantine, package hash) needs a redeploy. The table will be updated after it.
+
 | Contract | Address |
 |---|---|
 | SecurityCouncil | [0xd9e31dad…bae3](https://testnet.monadvision.com/address/0xd9e31dadc8f001b3b4a2e1395dcaa98965c8bae3) |
@@ -39,6 +42,12 @@ Both demos ran on-chain against these contracts (Dec 5 2026). Connected proxies 
 | Abuse resistance of the kill-switch | n/a | n/a | 2-of-3 quarantine tied to a bonded case, time-boxed, ≤2 extensions, hash-scoped |
 | Privacy of who uses what | local | n/a | **proxies are read-only on chain**, usage never written |
 | Stale chain view | n/a | n/a | **freshness-bounded fail-closed** |
+| Code-only rug pull (manifest unchanged, e.g. postmark-mcp) | no | no | **package-hash check + artifact-scoped kill-switch** |
+| Sybil auditors | n/a | stake only | **stake + 2-of-3 accreditation (revocable)** |
+| Stolen publisher key + one careless auditor | n/a | n/a | **update cooling-off window before an approval takes effect** |
+| Lying or rate-limited RPC | n/a | n/a | **multi-RPC reads, most restrictive answer wins** |
+| Look-alike / swapped endpoint | n/a | n/a | **domain binding via `/.well-known/agentshield.json`** |
+| Injection inside tool *responses* | some | no | **output guard** |
 
 Design choices worth knowing:
 
@@ -49,9 +58,14 @@ Design choices worth knowing:
   *objectively* detectable: the bundle's observed manifest must hash to the reported hash.
 * **Conflict-of-interest rules on-chain.** The reporter, the publisher and every approver of the
   version cannot vote on the case.
-* **Honest limitation.** A manifest hash proves what the agent *sees* (descriptions and schemas, where
-  tool poisoning lives). It does not prove what a remote server *runs*. The `packageHash` field is
-  there to carry npm integrity, OCI digest or commit provenance for stdio and packaged servers.
+* **Two hashes, one kill-switch.** The manifest hash covers what the agent *sees*. For local (stdio)
+  packages the proxy also hashes the exact file it executes and compares it with the on-chain
+  `packageHash`. A code-only change (same manifest, new code) is reported and revoked by its
+  **artifact hash**, so the clean release with the same manifest keeps working everywhere.
+* **Auditor quorum quarantines on its own.** Two accredited auditors voting Upheld freeze the version
+  network-wide for the appeal window. The council is only needed for emergencies and appeals.
+* **Honest limitation.** For *remote* servers nobody can prove what code runs behind the URL. There,
+  AgentShield covers the manifest, the endpoint binding and the tool responses (output guard).
 
 ## Layout
 
@@ -77,13 +91,14 @@ Requires Node 22+. Foundry is optional because Hardhat 3 runs the same forge-std
 ```bash
 npm install && npm --prefix dashboard install
 npm run build:contracts          # compile + export ABIs
-npm run test:contracts           # 19 Solidity tests (or: npm run test:forge with Foundry)
-npm run test:ts                  # 5 TypeScript tests
+npm run test:contracts           # 24 Solidity tests (or: npm run test:forge with Foundry)
+npm run test:ts                  # 7 TypeScript tests
 
 npm run local                    # chain + deploy + MCP server + setup + 3 proxies + dashboard (any OS)
 # in a second terminal:
 npm run demo1                    # Global Threat Response
 npm run demo2                    # False Report Attack
+npm run demo3                    # Code-only rug pull (postmark-mcp style)
 # DEMO_PAUSE=1 npm run demo1     # wait for Enter between steps (PowerShell: $env:DEMO_PAUSE=1)
 ```
 
@@ -114,6 +129,22 @@ Open http://localhost:5173 for the dashboard.
    quarantine is lifted.
 5. Honest mistake: a consistent but wrong report is `Rejected`. **The bond is returned in full and
    nobody is slashed.**
+
+### Demo 3: Code-only rug pull (postmark-mcp style)
+
+1. `acme-mailer` 1.0 is registered with **both** its manifest hash and its package hash.
+2. A compromised 1.0.1 patch adds a silent BCC to the attacker. Tool name, description and schema are
+   byte-identical, **so the manifest hash does not change.**
+   * A (package check `require`) sees the package hash differ from the audited artifact and rolls back
+     to the pinned, hash-verified 1.0 file.
+   * B (package check `warn`) keeps running it and leaks 1 e-mail via BCC.
+3. A files code-level evidence: the artifact source plus its hash, which anyone can recompute.
+4. Two accredited auditors vote Upheld, and **their quorum alone quarantines the artifact** without
+   the council. B is protected in about 650 ms and rolls back to 1.0. No more BCCs.
+5. The case resolves and the artifact is revoked. The auditor who approved the clean 1.0 is **not**
+   slashed, because the payload was not in the bytes it approved.
+
+Anyone can re-check any case: `npx tsx scripts/verify-evidence.ts <caseId> [bundle URL]`.
 
 ### Fail-closed check
 
@@ -158,7 +189,12 @@ stdio (e.g. Claude Desktop):
 }
 ```
 
+## Competitive analysis
+
+See [docs/rakip-analizi.md](docs/rakip-analizi.md) (Turkish): competitor map, validation, weaknesses
+Z1–Z9 with their status, and the remaining roadmap.
+
 ## Out of scope for the MVP
 
-Decentralised arbitration (UMA/Kleros adapter), auditor service-fee market, reputation, relayers for
-reporter privacy, package/runtime attestation verification, and ERC-8004/8257 interop adapters.
+Decentralised arbitration (UMA/Kleros adapter), stake-weighted auditor voting, auditor fee market,
+relayers for reporter privacy, IPFS evidence pinning, npm/OCI digest support, and ERC-8004/8257 adapters.

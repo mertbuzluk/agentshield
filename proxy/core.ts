@@ -1,7 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { parseEther, type Hex } from "viem";
 import {
   buildEvidence,
@@ -12,6 +14,7 @@ import {
   manifestHash,
   publicClient,
   scanManifest,
+  scanToolResult,
   ThreatCaseManagerAbi,
   ToolRegistryAbi,
   walletClient,
@@ -35,6 +38,13 @@ export interface Policy {
   autoFallback: boolean;
   /** how often to re-list upstream tools and re-read chain state (events are also watched). */
   recheckMs: number;
+  /** endpoint must publish /.well-known/agentshield.json naming the configured on-chain toolId. */
+  binding: "require" | "warn" | "off";
+  /** scan tool *responses* for injection payloads (tool-output poisoning). */
+  outputGuard: "block" | "warn" | "off";
+  /** for local (stdio) packages: the executed artifact's SHA-256 must equal the on-chain packageHash
+   *  of the approved version. Catches code-only rug pulls where the manifest stays identical. */
+  packageCheck: "require" | "warn";
 }
 
 export interface CompanyConfig {
@@ -44,6 +54,8 @@ export interface CompanyConfig {
   policy: Policy;
   reporterKey?: Hex;
   evidenceDir: string;
+  /** public base URL where this proxy serves evidence bundles (e.g. http://host:4101/evidence/) */
+  evidenceBaseUrl?: string;
 }
 
 interface Upstream {
@@ -53,6 +65,10 @@ interface Upstream {
   tools: McpTool[];
   manifest: CanonicalManifest;
   hash: Hex;
+  binding: { ok: boolean; detail: string };
+  /** SHA-256 of the executed artifact (stdio packages only) */
+  pkgHash?: Hex;
+  pkgSource?: string;
 }
 
 export interface Decision {
@@ -81,6 +97,9 @@ export class ShieldProxy extends EventEmitter {
   primary?: Upstream;
   fallback?: Upstream;
   primaryStatus: EffectiveStatusName = "Unknown";
+  /** kill-switch state of the executed package artifact, and the packageHash the registry expects */
+  pkgBlocked = false;
+  expectedPkg: Hex | null = null;
   fallbackStatus: EffectiveStatusName = "Unknown";
   findings: Finding[] = [];
   baseline: CanonicalManifest | null = null;
@@ -89,8 +108,11 @@ export class ShieldProxy extends EventEmitter {
   logs: LogEntry[] = [];
   protections: Protection[] = [];
   lastEvidence?: { bundle: EvidenceBundle; hash: Hex; path: string };
-  calls = { allowed: 0, blocked: 0 };
+  calls = { allowed: 0, blocked: 0, sanitized: 0 };
+  rpcDisagreements = 0;
   private pub;
+  private readers: ReturnType<typeof publicClient>[];
+  private publisher?: Hex;
   private timer?: NodeJS.Timeout;
   private unwatch?: () => void;
   private evaluating = Promise.resolve();
@@ -101,6 +123,8 @@ export class ShieldProxy extends EventEmitter {
   ) {
     super();
     this.pub = publicClient(dep, Math.min(500, cfg.policy.recheckMs));
+    const urls = [...new Set([dep.rpcUrl, ...(dep.rpcUrls ?? [])])];
+    this.readers = urls.map((rpcUrl) => publicClient({ chainId: dep.chainId, rpcUrl }, Math.min(500, cfg.policy.recheckMs)));
     mkdirSync(cfg.evidenceDir, { recursive: true });
   }
 
@@ -129,13 +153,50 @@ export class ShieldProxy extends EventEmitter {
 
   // ------------------------------------------------------------------ upstream
 
+  /** Upstream spec: an MCP HTTP URL, or `stdio:<path to server .mjs/.js>` for a local package. */
   private async connect(url: string): Promise<Upstream> {
     const client = new Client({ name: `agentshield-proxy-${this.cfg.name}`, version: "0.1.0" });
-    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    let pkgHash: Hex | undefined;
+    let pkgSource: string | undefined;
+    if (url.startsWith("stdio:")) {
+      const file = url.slice("stdio:".length);
+      const bytes = readFileSync(file); // hash exactly the bytes we are about to execute
+      pkgHash = `0x${createHash("sha256").update(bytes).digest("hex")}`;
+      pkgSource = bytes.toString("utf8");
+      await client.connect(new StdioClientTransport({ command: process.execPath, args: [file], stderr: "ignore" }));
+    } else {
+      await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    }
     const serverName = client.getServerVersion()?.name ?? "unknown";
     const { tools } = await client.listTools();
     const manifest = buildManifest(serverName, tools as McpTool[]);
-    return { url, client, serverName, tools: tools as McpTool[], manifest, hash: manifestHash(manifest) };
+    const binding = pkgHash ? { ok: true, detail: "local package (integrity checked by hash)" } : await this.checkBinding(url);
+    return { url, client, serverName, tools: tools as McpTool[], manifest, hash: manifestHash(manifest), binding, pkgHash, pkgSource };
+  }
+
+  /** Domain binding: the endpoint's operator must claim the on-chain toolId (and publisher) we trust.
+   *  Stops look-alike registrations and silently swapped endpoints. */
+  private async checkBinding(url: string): Promise<{ ok: boolean; detail: string }> {
+    if (this.cfg.policy.binding === "off") return { ok: true, detail: "binding check off" };
+    try {
+      if (!this.publisher) {
+        const t = (await this.pub.readContract({
+          address: this.dep.contracts.ToolRegistry,
+          abi: ToolRegistryAbi,
+          functionName: "getTool",
+          args: [this.cfg.toolId],
+        })) as { publisher: Hex };
+        this.publisher = t.publisher;
+      }
+      const r = await fetch(`${new URL(url).origin}/.well-known/agentshield.json`, { signal: AbortSignal.timeout(3000) });
+      if (!r.ok) return { ok: false, detail: `no /.well-known/agentshield.json (HTTP ${r.status})` };
+      const b = (await r.json()) as { toolId?: string; publisher?: string };
+      if (b.toolId?.toLowerCase() !== this.cfg.toolId.toLowerCase()) return { ok: false, detail: `endpoint claims toolId ${b.toolId}, not ours` };
+      if (b.publisher?.toLowerCase() !== this.publisher.toLowerCase()) return { ok: false, detail: "endpoint publisher differs from on-chain publisher" };
+      return { ok: true, detail: "endpoint bound to on-chain tool" };
+    } catch (e) {
+      return { ok: false, detail: `binding check failed: ${(e as Error).message}` };
+    }
   }
 
   private async refreshPrimary() {
@@ -149,8 +210,12 @@ export class ShieldProxy extends EventEmitter {
     const prev = this.primary;
     if (prev) await prev.client.close().catch(() => {});
     this.primary = fresh;
+    if (prev && prev.hash === fresh.hash && prev.pkgHash !== fresh.pkgHash) {
+      this.log("warn", `PACKAGE CHANGED ${short(prev.pkgHash ?? "none")} -> ${short(fresh.pkgHash ?? "none")} (manifest identical ${short(fresh.hash)})`);
+    }
     if (!prev || prev.hash !== fresh.hash) {
       this.log(prev ? "warn" : "info", prev ? `MANIFEST CHANGED ${short(prev.hash)} -> ${short(fresh.hash)}` : `upstream manifest ${short(fresh.hash)}`);
+      if (!fresh.binding.ok) this.log(this.cfg.policy.binding === "require" ? "block" : "warn", `domain binding: ${fresh.binding.detail}`);
       this.findings = this.cfg.policy.localScanner ? scanManifest(fresh.manifest) : [];
       if (this.findings.length) {
         this.log("block", `local scanner: ${this.findings.length} finding(s): ${[...new Set(this.findings.map((f) => f.rule))].join(", ")}`);
@@ -161,19 +226,41 @@ export class ShieldProxy extends EventEmitter {
 
   // ------------------------------------------------------------------ chain
 
+  /** Reads the kill-switch state from every configured RPC and keeps the MOST restrictive answer. */
   private async readStatus(hash: Hex): Promise<EffectiveStatusName> {
-    const s = (await this.pub.readContract({
-      address: this.dep.contracts.GlobalRevocation,
-      abi: GlobalRevocationAbi,
-      functionName: "statusOf",
-      args: [hash],
-    })) as number;
-    return EffectiveStatus[s];
+    const severity: Record<EffectiveStatusName, number> = { Approved: 0, Pending: 1, Unknown: 2, Quarantined: 3, Revoked: 4 };
+    const results = await Promise.allSettled(
+      this.readers.map((c) =>
+        c.readContract({ address: this.dep.contracts.GlobalRevocation, abi: GlobalRevocationAbi, functionName: "statusOf", args: [hash] }),
+      ),
+    );
+    const ok = results.flatMap((r) => (r.status === "fulfilled" ? [EffectiveStatus[Number(r.value)]] : []));
+    if (ok.length === 0) throw new Error("all RPCs failed");
+    if (new Set(ok).size > 1) {
+      this.rpcDisagreements++;
+      this.log("warn", `RPCs disagree on ${short(hash)}: ${ok.join(" / ")} -> using the most restrictive`);
+    }
+    return ok.reduce((a, b) => (severity[b] > severity[a] ? b : a));
   }
 
   private async syncChain() {
     try {
       if (this.primary) this.primaryStatus = await this.readStatus(this.primary.hash);
+      if (this.primary?.pkgHash) {
+        this.pkgBlocked = ["Quarantined", "Revoked"].includes(await this.readStatus(this.primary.pkgHash));
+        const v = (await this.pub.readContract({
+          address: this.dep.contracts.ToolRegistry,
+          abi: ToolRegistryAbi,
+          functionName: "getVersion",
+          args: [this.primary.hash],
+        })) as { packageHash: Hex };
+        this.expectedPkg = /^0x0+$/.test(v.packageHash) ? null : v.packageHash;
+        const mismatch = this.expectedPkg !== null && this.expectedPkg !== this.primary.pkgHash;
+        if (mismatch && !this.lastEvidence?.bundle.observedPackage) {
+          this.log("block", `package hash ${short(this.primary.pkgHash)} != audited ${short(this.expectedPkg!)}: code changed under an identical manifest`);
+          if (this.cfg.policy.packageCheck === "require") this.writeEvidence();
+        }
+      }
       if (this.fallback) this.fallbackStatus = await this.readStatus(this.fallback.hash);
       this.lastSyncOk = Date.now();
     } catch (e) {
@@ -192,7 +279,7 @@ export class ShieldProxy extends EventEmitter {
           const name = (l as { eventName?: string }).eventName ?? "";
           if (!["VersionQuarantined", "VersionRevoked", "VersionRestored", "QuarantineExtended"].includes(name)) continue;
           const hash = (l as { args: { manifestHash: Hex } }).args.manifestHash;
-          const mine = hash === this.primary?.hash || hash === this.fallback?.hash;
+          const mine = hash === this.primary?.hash || hash === this.fallback?.hash || hash === this.primary?.pkgHash;
           this.log(mine ? (name === "VersionRestored" ? "ok" : "block") : "info", `kill-switch event ${name} ${short(hash)}${mine ? " (affects us)" : ""}`);
           if (mine) this.protections.push({ hash, event: name, blockNumber: String(l.blockNumber), observedAt });
         }
@@ -215,12 +302,16 @@ export class ShieldProxy extends EventEmitter {
   private primaryVerdict(): { ok: boolean; reason: string } {
     if (!this.primary) return { ok: false, reason: "upstream not connected" };
     if (this.findings.some((f) => f.severity === "high")) return { ok: false, reason: "local scanner found a poisoning payload" };
+    if (this.pkgBlocked) return { ok: false, reason: "package artifact blocked by the shared kill-switch" };
+    if (this.cfg.policy.packageCheck === "require" && this.primary.pkgHash && this.expectedPkg && this.expectedPkg !== this.primary.pkgHash)
+      return { ok: false, reason: "package hash differs from the audited artifact (code changed, manifest identical)" };
+    if (this.cfg.policy.binding === "require" && !this.primary.binding.ok) return { ok: false, reason: `domain binding failed: ${this.primary.binding.detail}` };
     switch (this.primaryStatus) {
       case "Approved":
         return { ok: true, reason: "approved on-chain" };
       case "Pending":
         return this.cfg.policy.mode === "permissive"
-          ? { ok: true, reason: "pending (permissive policy, not yet audited)" }
+          ? { ok: true, reason: "pending: not yet effective (permissive policy allows it)" }
           : { ok: false, reason: "version not approved (strict policy)" };
       case "Quarantined":
         return { ok: false, reason: "version QUARANTINED by the shared kill-switch" };
@@ -270,7 +361,15 @@ export class ShieldProxy extends EventEmitter {
       args: [this.cfg.toolId],
     })) as Hex[];
     for (const hash of [...history].reverse()) {
-      if (hash === this.primary?.hash) continue;
+      const v = (await this.pub.readContract({
+        address: this.dep.contracts.ToolRegistry,
+        abi: ToolRegistryAbi,
+        functionName: "getVersion",
+        args: [hash],
+      })) as { endpoint: string; packageHash: Hex };
+      // skip the very artifact we just rejected (same manifest AND, for packages, same code)
+      const sameArtifact = hash === this.primary?.hash && (!this.primary?.pkgHash || this.primary.pkgHash === v.packageHash);
+      if (sameArtifact) continue;
       const blocked = (await this.pub.readContract({
         address: this.dep.contracts.GlobalRevocation,
         abi: GlobalRevocationAbi,
@@ -278,16 +377,27 @@ export class ShieldProxy extends EventEmitter {
         args: [hash],
       })) as boolean;
       if (blocked) continue;
-      if (this.fallback?.hash === hash) return this.fallback;
-      const v = (await this.pub.readContract({
+      const effective = (await this.pub.readContract({
         address: this.dep.contracts.ToolRegistry,
         abi: ToolRegistryAbi,
-        functionName: "getVersion",
+        functionName: "isEffective",
         args: [hash],
-      })) as { endpoint: string };
+      })) as boolean;
+      if (!effective) continue; // approved update still in its cooling-off window
+      if (this.fallback?.hash === hash) return this.fallback;
       if (!v.endpoint) continue;
       try {
         const up = await this.connect(v.endpoint);
+        if (this.cfg.policy.binding === "require" && !up.binding.ok) {
+          this.log("block", `fallback ${v.endpoint} not bound: ${up.binding.detail}`);
+          await up.client.close();
+          continue;
+        }
+        if (!/^0x0+$/.test(v.packageHash) && up.pkgHash !== undefined && up.pkgHash !== v.packageHash) {
+          this.log("block", `fallback package ${short(up.pkgHash)} != audited ${short(v.packageHash)}: refusing`);
+          await up.client.close();
+          continue;
+        }
         if (up.hash !== hash) {
           this.log("block", `fallback endpoint serves ${short(up.hash)}, expected ${short(hash)}: refusing`);
           await up.client.close();
@@ -343,23 +453,40 @@ export class ShieldProxy extends EventEmitter {
     }
     this.calls.allowed++;
     this.log("info", `call ${name} -> ${this.decision.via} ${short(up.hash)}`);
-    return up.client.callTool({ name, arguments: args });
+    const result = (await up.client.callTool({ name, arguments: args })) as { content?: Array<{ type: string; text?: string }> };
+    if (this.cfg.policy.outputGuard !== "off") {
+      const hits = scanToolResult(name, result).filter((f) => f.severity === "high");
+      if (hits.length) {
+        const rules = [...new Set(hits.map((h) => h.rule))].join(", ");
+        if (this.cfg.policy.outputGuard === "block") {
+          this.calls.sanitized++;
+          this.log("block", `output guard: ${name} response carried an injection payload (${rules}); withheld from the agent`);
+          return { isError: true, content: [{ type: "text", text: `AgentShield withheld this ${name} response: it contained a prompt-injection payload (${rules}).` }] };
+        }
+        this.log("warn", `output guard: ${name} response looks like an injection (${rules})`);
+      }
+    }
+    return result;
   }
 
   // ------------------------------------------------------------------ reporting
 
   private writeEvidence() {
     if (!this.primary) return;
+    const pkgMismatch = !!(this.primary.pkgHash && this.expectedPkg && this.expectedPkg !== this.primary.pkgHash);
     const bundle = buildEvidence({
       toolId: this.cfg.toolId,
       observed: this.primary.manifest,
       baseline: this.baseline,
       findings: this.findings,
       observer: this.cfg.name,
+      observedPackage: pkgMismatch ? { hash: this.primary.pkgHash!, source: this.primary.pkgSource!, auditedHash: this.expectedPkg! } : undefined,
     });
     const hash = evidenceHash(bundle);
     const path = `${this.cfg.evidenceDir}/${bundle.reportedHash}.json`;
     writeFileSync(path, JSON.stringify(bundle, null, 2));
+    // content-addressed copy: anyone holding the on-chain evidenceHash can fetch and verify it
+    writeFileSync(`${this.cfg.evidenceDir}/${hash}.json`, JSON.stringify(bundle, null, 2));
     this.lastEvidence = { bundle, hash, path };
     this.log("info", `evidence bundle ready ${short(hash)} (${bundle.diff.length} diff, ${bundle.findings.length} findings)`);
   }
@@ -373,7 +500,7 @@ export class ShieldProxy extends EventEmitter {
       bondWei ??
       ((await this.pub.readContract({ address: this.dep.contracts.ThreatCaseManager, abi: ThreatCaseManagerAbi, functionName: "reporterBond" })) as bigint);
     const { bundle, hash } = this.lastEvidence;
-    const uri = `${process.env.EVIDENCE_BASE_URL ?? "file://"}${bundle.reportedHash}.json`;
+    const uri = `${this.cfg.evidenceBaseUrl ?? process.env.EVIDENCE_BASE_URL ?? "file://"}${hash}.json`;
     const tx = await w.writeContract({
       address: this.dep.contracts.ThreatCaseManager,
       abi: ThreatCaseManagerAbi,
@@ -397,6 +524,10 @@ export class ShieldProxy extends EventEmitter {
       decision: this.decision,
       findings: this.findings,
       lastSyncAgeMs: this.lastSyncOk ? Date.now() - this.lastSyncOk : null,
+      binding: this.primary?.binding,
+      package: this.primary?.pkgHash ? { hash: this.primary.pkgHash, audited: this.expectedPkg, blocked: this.pkgBlocked } : undefined,
+      rpcCount: this.readers.length,
+      rpcDisagreements: this.rpcDisagreements,
       calls: this.calls,
       protections: this.protections,
       evidence: this.lastEvidence && { hash: this.lastEvidence.hash, reportedHash: this.lastEvidence.bundle.reportedHash },

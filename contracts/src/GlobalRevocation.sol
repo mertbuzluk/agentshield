@@ -139,6 +139,25 @@ contract GlobalRevocation {
 
     // ---------------------------------------------------------------- due-process outcomes
 
+    /// @notice Automatic quarantine once independent staked auditors reach an Upheld quorum, so the
+    ///         council is not needed on the happy path (it only handles emergencies and appeals).
+    function caseQuarantine(bytes32 toolId, bytes32 manifestHash, uint256 caseId, uint64 duration)
+        external
+        onlyCaseManager
+    {
+        Record storage r = _records[manifestHash];
+        if (r.state == State.Revoked) return;
+        if (duration > maxQuarantine) duration = maxQuarantine;
+        uint64 until = uint64(block.timestamp) + duration;
+        if (_isQuarantined(r) && r.quarantineUntil >= until) return;
+        if (!_isQuarantined(r)) r.quarantinedAt = uint64(block.timestamp);
+        r.state = State.Quarantined;
+        r.toolId = toolId;
+        r.caseId = caseId;
+        r.quarantineUntil = until;
+        emit VersionQuarantined(toolId, manifestHash, caseId, until);
+    }
+
     function revokeVersion(bytes32 toolId, bytes32 manifestHash, uint256 caseId) external onlyCaseManager {
         Record storage r = _records[manifestHash];
         r.state = State.Revoked;
@@ -183,7 +202,10 @@ contract GlobalRevocation {
         if (r.state == State.Revoked) return EffectiveStatus.Revoked;
         if (_isQuarantined(r)) return EffectiveStatus.Quarantined;
         ToolRegistry.VersionStatus s = registry.getVersionStatus(manifestHash);
-        if (s == ToolRegistry.VersionStatus.Approved) return EffectiveStatus.Approved;
+        if (s == ToolRegistry.VersionStatus.Approved) {
+            // approved update still in its cooling-off window counts as Pending
+            return registry.isEffective(manifestHash) ? EffectiveStatus.Approved : EffectiveStatus.Pending;
+        }
         if (s == ToolRegistry.VersionStatus.Pending) return EffectiveStatus.Pending;
         return EffectiveStatus.Unknown;
     }
@@ -193,7 +215,7 @@ contract GlobalRevocation {
         bytes32[] memory hist = registry.getApprovedHistory(toolId);
         for (uint256 i = hist.length; i > 0; --i) {
             bytes32 h = hist[i - 1];
-            if (!isBlocked(h)) {
+            if (!isBlocked(h) && registry.isEffective(h)) {
                 return (h, registry.getVersion(h).endpoint);
             }
         }

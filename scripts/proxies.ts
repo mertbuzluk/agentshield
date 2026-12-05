@@ -8,16 +8,16 @@ const demo = loadDemo();
 const keys = roleKeys();
 const upstream = `${demo.serverUrl}/mcp`;
 const companies = [
-  { name: "Company A", port: 4101, mode: "strict", scanner: "on", reporter: true },
-  { name: "Company B", port: 4102, mode: "permissive", scanner: "off", reporter: false },
-  { name: "Company C", port: 4103, mode: "permissive", scanner: "off", reporter: false },
+  { name: "Company A", port: 4101, mode: "strict", scanner: "on", binding: "require", guard: "block", reporter: true },
+  { name: "Company B", port: 4102, mode: "permissive", scanner: "off", binding: "warn", guard: "off", reporter: false },
+  { name: "Company C", port: 4103, mode: "permissive", scanner: "off", binding: "warn", guard: "off", reporter: false },
 ];
 const color = ["\x1b[33m", "\x1b[35m", "\x1b[34m"];
 companies.forEach((c, i) => {
   const args = [
     "tsx", "proxy/run.ts",
     "--name", c.name, "--port", String(c.port), "--upstream", upstream, "--tool-id", demo.toolId,
-    "--mode", c.mode, "--scanner", c.scanner, "--fallback", "on", "--deployment", DEP_PATH,
+    "--mode", c.mode, "--scanner", c.scanner, "--binding", c.binding, "--output-guard", c.guard, "--fallback", "on", "--deployment", DEP_PATH,
     "--recheck-ms", process.env.RECHECK_MS ?? "2000",
   ];
   if (c.reporter) args.push("--reporter-key-env", "COMPANY_A_KEY");
