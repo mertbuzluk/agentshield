@@ -96,7 +96,11 @@ function useChain(dep?: Deployment) {
 
   useEffect(() => {
     if (!dep) return;
-    const client = createPublicClient({ transport: http(dep.rpcUrl) }) as PublicClient;
+    const testnet = dep.chainId === 10143;
+    // Public testnet RPCs rate-limit (429): retry with backoff there and poll less often (see interval below).
+    const client = createPublicClient({
+      transport: testnet ? http(dep.rpcUrl, { retryCount: 6, retryDelay: 400 }) : http(dep.rpcUrl),
+    }) as PublicClient;
     const C = dep.contracts;
     const chunk = BigInt(dep.chainId === 10143 ? 100 : 5000);
     let stop = false;
@@ -131,12 +135,16 @@ function useChain(dep?: Deployment) {
           feed.current.push({ key: `${l.transactionHash}-${l.logIndex}`, block: l.blockNumber, idx: l.logIndex, name: l.eventName, detail, tone });
         }
         from = to + 1n;
+        cursor.current = from; // keep progress if a later chunk fails (rate limits)
       }
       cursor.current = latest + 1n;
       feed.current = feed.current.sort((a, b) => (a.block === b.block ? b.idx - a.idx : a.block > b.block ? -1 : 1)).slice(0, 80);
     }
 
+    let busy = false;
     async function refresh() {
+      if (busy) return; // never overlap refreshes (they pile up on a slow / rate-limited RPC)
+      busy = true;
       try {
         const block = await client.getBlockNumber();
         await pullLogs(block);
@@ -175,10 +183,12 @@ function useChain(dep?: Deployment) {
         if (!stop) setState({ block, tools, cases, feed: [...feed.current], auditors, pool });
       } catch (e) {
         if (!stop) setState((s) => ({ ...s, error: (e as Error).message.split("\n")[0] }));
+      } finally {
+        busy = false;
       }
     }
     void refresh();
-    const t = setInterval(refresh, 1500);
+    const t = setInterval(refresh, testnet ? 4000 : 1500);
     return () => {
       stop = true;
       clearInterval(t);

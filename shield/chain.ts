@@ -41,12 +41,18 @@ export function chainFor(d: Pick<Deployment, "chainId" | "rpcUrl">): Chain {
   return { ...base, rpcUrls: { default: { http: [d.rpcUrl] } } };
 }
 
+// Public testnet RPC rate-limits (HTTP 429): retry with exponential backoff and poll less often there.
+const isPublicTestnet = (d: Pick<Deployment, "chainId">) => d.chainId === monadTestnet.id;
+const transportFor = (d: Pick<Deployment, "chainId" | "rpcUrl">) =>
+  isPublicTestnet(d) ? http(d.rpcUrl, { batch: { batchSize: 20 }, retryCount: 8, retryDelay: 250 }) : http(d.rpcUrl);
+
 export function publicClient(d: Pick<Deployment, "chainId" | "rpcUrl">, pollingInterval = 300) {
-  return createPublicClient({ chain: chainFor(d), transport: http(d.rpcUrl), pollingInterval });
+  if (isPublicTestnet(d)) pollingInterval = Math.max(pollingInterval, Number(process.env.RPC_POLL_MS ?? 1000));
+  return createPublicClient({ chain: chainFor(d), transport: transportFor(d), pollingInterval });
 }
 
 export function walletClient(d: Pick<Deployment, "chainId" | "rpcUrl">, privateKey: Hex) {
-  return createWalletClient({ account: privateKeyToAccount(privateKey), chain: chainFor(d), transport: http(d.rpcUrl) });
+  return createWalletClient({ account: privateKeyToAccount(privateKey), chain: chainFor(d), transport: transportFor(d) });
 }
 
 /** Mirrors GlobalRevocation.EffectiveStatus */
