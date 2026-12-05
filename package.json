@@ -26,7 +26,9 @@
     "demo3": "tsx scripts/demo3.ts",
     "testnet:demo3": "tsx scripts/with-testnet.ts demo3",
     "demo4": "tsx scripts/demo4.ts",
-    "testnet:demo4": "tsx scripts/with-testnet.ts demo4"
+    "testnet:demo4": "tsx scripts/with-testnet.ts demo4",
+    "peer": "tsx scripts/peer-accredit.ts",
+    "testnet:peer": "tsx scripts/with-testnet.ts peer-accredit"
   },
   "keywords": [],
   "author": "",

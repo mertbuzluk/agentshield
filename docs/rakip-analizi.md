@@ -145,7 +145,7 @@ Jürinin "konsey hâlâ kapıyı tutuyor, bu merkezi değil mi?" sorusuna cevap.
 
 Testler: `test_PeerSponsorsAccreditAfterPublicDelay`, `test_CouncilVetoCancelsPendingPeerAccreditation`, `test_SponsorsLoseBondWhenSponsoredAuditorIsSlashed`, `test_SponsorBondReturnedAfterCleanLockPeriod`, `test_WithdrawnSponsorshipCancelsPendingAccreditation`, `test_OnlyAccreditedAuditorsSponsorAndNoSelfSponsor`.
 
-Test durumu: **41 Solidity testi** (3'ü invariant/fuzz) ve 8 TypeScript testi geçiyor.
+Test durumu: **41 Solidity testi** (3'ü invariant/fuzz) ve 8 TypeScript testi geçiyor. Kefalet akışı Monad testnet'te de çalıştırıldı (`npm run testnet:peer`): yeni aday stake etti, iki denetçi kefil oldu, akreditasyon konsey dokunmadan 2 günlük bekleme kuyruğuna girdi. Demo 1-4 aynı deploy üzerinde zincirde geçti.
 
 ### Rakip taraması (tekrar, 5 Aralık 2026)
 

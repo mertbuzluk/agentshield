@@ -12,34 +12,38 @@ proxy in a few hundred milliseconds.
 
 ## Live on Monad testnet (chain 10143)
 
-All four demos ran on-chain against these contracts on Dec 5 2026 (commit `4a6b381`: auditor
-accreditation, vote bonds, ERC-792 arbitrator with timelock, council rotation timelock, ERC-8257
-bridge, package-hash kill-switch). Peer accreditation (`sponsorAuditor`) was added after this
-deployment and is covered by the Solidity tests.
+The current contracts (peer accreditation, vote bonds, ERC-792 arbitrator with timelock, council
+rotation timelock, ERC-8257 bridge, package-hash kill-switch) are deployed, and **all four demos plus
+peer accreditation ran on-chain** against them on Dec 5 2026.
 
 | Contract | Address |
 |---|---|
-| SecurityCouncil | [0x38ec952a…2038](https://testnet.monadvision.com/address/0x38ec952a960a9ab7eff1a56d4be245fffd742038) |
-| StakeVault | [0xa4b8addb…d860](https://testnet.monadvision.com/address/0xa4b8addb05e78664d153add8e8beaa96b77bd860) |
-| ToolRegistry | [0xdfd64c8a…187f](https://testnet.monadvision.com/address/0xdfd64c8add0aace506c0ec449ec5e68d4d2e187f) |
-| GlobalRevocation | [0xf3497905…ecd3](https://testnet.monadvision.com/address/0xf3497905cbc5505b61119e2bd6eb16d798d7ecd3) |
-| ThreatCaseManager | [0x400d2f87…e6c7](https://testnet.monadvision.com/address/0x400d2f875b7e2ec9cdb9987c2d5dc90bb580e6c7) |
-| CouncilArbitrator | [0x3a85d4c1…cb80](https://testnet.monadvision.com/address/0x3a85d4c10265dea2713931a6b2f8d6a9e256cb80) |
-| MockERC8257Registry | [0xffcc03fb…8d5b](https://testnet.monadvision.com/address/0xffcc03fb73ac12a76b369a2a82cf4e138b5a8d5b) |
+| SecurityCouncil | [0xfad23996…fd66](https://testnet.monadvision.com/address/0xfad2399671ca643981bea85c84025387b80ffd66) |
+| StakeVault | [0x338b1175…d8c1](https://testnet.monadvision.com/address/0x338b11757723fc1eb140bbddda05f2dfacdfd8c1) |
+| ToolRegistry | [0xfd408564…fabc](https://testnet.monadvision.com/address/0xfd4085646a6758e56d9a8a6980bffaa25d06fabc) |
+| GlobalRevocation | [0x4fe65ce1…703e](https://testnet.monadvision.com/address/0x4fe65ce14f98898d10e4c22c7735a12db54d703e) |
+| ThreatCaseManager | [0xb916e88e…f740](https://testnet.monadvision.com/address/0xb916e88e942974f91472bbe9ce7e92d7872ff740) |
+| CouncilArbitrator | [0x17e30e2a…6fdc](https://testnet.monadvision.com/address/0x17e30e2a8374f63cb11e9c9914fd0f0bcc206fdc) |
+| MockERC8257Registry | [0x6fa7cd62…397b](https://testnet.monadvision.com/address/0x6fa7cd62a3d5030384810dd322dc539d0e30397b) |
 
 | Demo | What happened on-chain | Tx |
 |---|---|---|
-| 1. Global threat response | 2-of-3 quarantine of the poisoned 1.1; Companies B and C protected 4.9 s and 2.1 s after the receipt (public RPC, 2 s polling) | [tx](https://testnet.monadvision.com/tx/0x5b3a70177a232e5d8c58c3569aa31f291636d643de06f0afbe1e610320111989) |
-| 1. | final revocation, careless auditor's approval bond slashed (`resolveCase`, called by anyone) | [tx](https://testnet.monadvision.com/tx/0x9b3cd9c75a981d28380b1b552954651f1062ab0b418897115ab41f9e202415fe) |
-| 2. False report attack | ERC-792 arbitrator rules the fabricated report `Fraudulent` after its public timelock (`executeRuling`, permissionless) | [tx](https://testnet.monadvision.com/tx/0xb9cdda6661bfda73937681cdac63fd845574c56aa6f0ba089807deca12807a96) |
-| 2. | honest but wrong report `Rejected`, bond returned | [tx](https://testnet.monadvision.com/tx/0xfae0b1c93c3aa13678f9228e53b971c783d3f6468e9d263dc275a7f778a3b0b7) |
-| 3. Code-only rug pull | auditor quorum quarantines the artifact with no council involved; B protected 4.3 s later | [tx](https://testnet.monadvision.com/tx/0x66f21024738ffa5cdf9891ced5ed490b9cb3c54990384a2b4b2143d45dee6282) |
-| 3. | artifact revoked network-wide, clean release keeps working | [tx](https://testnet.monadvision.com/tx/0x03cedebfc65ca34efd93dc5ccd94794730b3796f019afc2a44112585703c3702) |
-| 4. No publisher onboarding | permissionless import of an ERC-8257 tool | [tx](https://testnet.monadvision.com/tx/0xce9cdec09b037b5c30b75bd696bde0774d42c8909f9c973312eed02b667347b0) |
-| 4. | ERC-8257 hash swap synced by anyone, becomes Pending (must be audited) | [tx](https://testnet.monadvision.com/tx/0x1ed42b3150f4927e15be284915f20790254de6182c8469c97f2233db3524a2b9) |
+| 1. Global threat response | 2-of-3 quarantine of the poisoned 1.1; Companies B and C protected 2.6 s and 2.9 s after the receipt | [tx](https://testnet.monadvision.com/tx/0x9dc013398baeac665ac07971af8564528a0abb1c2fa692903e36ed91d6c28e45) |
+| 1. | final revocation, the careless auditor's approval bond slashed (`resolveCase`, callable by anyone) | [tx](https://testnet.monadvision.com/tx/0x6c22f55067f3adfb089c1c386745b1ed7b80c2b88ef4c99a26716509865b0bd3) |
+| 2. False report attack | ERC-792 arbitrator rules the fabricated report `Fraudulent` after its public timelock (`executeRuling`, permissionless) | [tx](https://testnet.monadvision.com/tx/0x05f2e3d65ee112abd74b2e3d70b2a9f05bbedd2e10be347853edafc08576f013) |
+| 2. | honest but wrong report `Rejected`, bond returned | [tx](https://testnet.monadvision.com/tx/0x7c3ee1d7a4f410180fe63f83ff80992308468bc096aad035dcc85aa6b2c143b5) |
+| 3. Code-only rug pull | auditor quorum quarantines the artifact with **no council involved** | [tx](https://testnet.monadvision.com/tx/0x4e0e194bdb229a6598ef1a801c45cdeed94fa4394cbf3e451f6824c20d7596e8) |
+| 3. | artifact revoked network-wide, clean release keeps working | [tx](https://testnet.monadvision.com/tx/0x183d5c1fe3f5c80b50590aca4c7fbb1aa8cbc6b2ccc18f41975908d96ade55d0) |
+| 4. No publisher onboarding | permissionless import of an ERC-8257 tool | [tx](https://testnet.monadvision.com/tx/0x88b94fccd755cc581b1f3fa0593082705a40a7052b91c41294f8ba8da21fc979) |
+| 4. | ERC-8257 hash swap synced by anyone, becomes Pending (must be audited) | [tx](https://testnet.monadvision.com/tx/0x00473cb4ae4f10d6f7d2a8f3db03e5312f8faa01b7283cfab427f9fcc825b0db) |
+| Peer accreditation | second accredited auditor vouches for a newcomer with its own bond; accreditation queued behind the public 2-day delay, **no council action** | [tx](https://testnet.monadvision.com/tx/0x4500286c04a730ca04221646862c711fb42ffe4640de2ab5a538d1ba6bdd29d3) |
 
-Previous deployment (first contract version, Demo 1 and 2): StakeVault
-[0x3c55ca1c…dd10](https://testnet.monadvision.com/address/0x3c55ca1c6aa03567c81441142f2d2af35832dd10).
+Protection times are measured from the transaction receipt to the proxy switching over, using a public
+RPC and 2 s polling (2-10 s across runs; 200-400 ms against a local node).
+
+Earlier deployments: first contract version (StakeVault
+[0x3c55ca1c…dd10](https://testnet.monadvision.com/address/0x3c55ca1c6aa03567c81441142f2d2af35832dd10)) and commit `4a6b381`
+(StakeVault [0xa4b8addb…d860](https://testnet.monadvision.com/address/0xa4b8addb05e78664d153add8e8beaa96b77bd860)).
 
 ## Why it needs a blockchain (and cannot be built without one)
 
@@ -78,7 +82,7 @@ Take the chain out and every core mechanism stops working, not just gets slower:
 * **"Socket already shares threat intel."** Socket is one company's verdict on packages. There is no
   bond, no slashing of a wrong call, no appeal, and no way for a rival to check the process. AgentShield
   makes the *process* the shared object, not the result.
-* **"Why Monad?"** Speed is part of the security: on testnet the other companies were protected 1-5 s
+* **"Why Monad?"** Speed is part of the security: on testnet the other companies were protected 2-10 s
   after the quarantine was confirmed (bounded by our 2 s polling on a public RPC; 200-400 ms against a
   local node), so the window for a poisoned tool is seconds, not a release cycle. Low fees make small per-vote and
   per-report bonds practical, so the incentives work at the size of a single report.
@@ -258,6 +262,9 @@ npm run testnet:wallet     # creates throwaway role wallets locally, prints ONE 
 npm run testnet            # funds roles, deploys, starts server + proxies + dashboard on Monad testnet
 npm run testnet:demo1      # second terminal
 npm run testnet:demo2
+npm run testnet:demo3
+npm run testnet:demo4
+npm run testnet:peer       # peer accreditation: newcomer stakes, two auditors vouch (FINALIZE=1 after 2 days)
 ```
 
 Alternative with Foundry only:
