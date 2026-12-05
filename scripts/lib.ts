@@ -49,7 +49,14 @@ export function roleKeys(): Record<Role, Hex> {
 export const addr = (k: Hex) => privateKeyToAccount(k).address;
 
 export function rpcUrl() {
-  return process.env.RPC_URL ?? (NETWORK === "local" ? "http://127.0.0.1:8545" : "https://testnet-rpc.monad.xyz");
+  // Ankr's public Monad endpoint held up better than the official one under demo load (HTTP 429s).
+  return process.env.RPC_URL ?? (NETWORK === "local" ? "http://127.0.0.1:8545" : "https://rpc.ankr.com/monad_testnet");
+}
+
+/** Extra RPCs the proxies cross-check against (most restrictive answer wins). */
+export function extraRpcUrls(): string[] {
+  if (process.env.RPC_URLS) return process.env.RPC_URLS.split(",").map((x) => x.trim()).filter(Boolean);
+  return NETWORK === "local" ? [] : ["https://testnet-rpc.monad.xyz"];
 }
 
 export function loadDep(): Deployment {

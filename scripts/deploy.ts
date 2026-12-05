@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { type Abi, type Hex } from "viem";
 import { publicClient, walletClient, StakeVaultAbi, SecurityCouncilAbi, ToolRegistryAbi, GlobalRevocationAbi, ThreatCaseManagerAbi } from "../shield/index.js";
-import { addr, DEP_PATH, NETWORK, roleKeys, rpcUrl, send } from "./lib.js";
+import { addr, DEP_PATH, extraRpcUrls, NETWORK, roleKeys, rpcUrl, send } from "./lib.js";
 
 const bytecode = JSON.parse(readFileSync("shield/bytecode.json", "utf8")) as Record<string, Hex>;
 import { PARAMS } from "./deploy-params.js";
@@ -40,6 +40,7 @@ const dep = {
   network: NETWORK,
   chainId: base.chainId,
   rpcUrl: base.rpcUrl,
+  rpcUrls: extraRpcUrls(),
   deployBlock: startBlock.toString(),
   contracts: { SecurityCouncil: council, StakeVault: vault, ToolRegistry: registry, GlobalRevocation: revocation, ThreatCaseManager: cases },
 };
