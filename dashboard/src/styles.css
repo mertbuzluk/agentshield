@@ -1,65 +1,33 @@
 /* AgentShield dashboard
-   Ink-navy surface, electric blue for anything that lives on the chain, and three status colours
-   that always mean the same thing: ok = audited and running, hold = quarantined / rolled back /
-   unaudited, cut = revoked or blocked. */
+   Dark only. Deep green-black surface; shield green is the brand and means "protected / on-chain
+   state". Amber = quarantined / rolled back / unaudited, red = revoked or blocked, blue = auditors.
+   Status colours mean the same thing everywhere on the page. */
 :root {
-  --ink: #0d0f1c;
-  --panel: #151829;
-  --panel-2: #1b1f35;
-  --line: #272c47;
-  --text: #e9eaf4;
-  --muted: #8d91ad;
-  --chain: #4d9dff;
-  --chain-soft: #4d9dff26;
-  --ok: #3ccb8c;
-  --hold: #f0b43c;
-  --cut: #f0566a;
-  --idle: #6b708c;
-  --focus: #9cc8ff;
+  --ink: #070b0c;
+  --panel: #0d1512;
+  --panel-2: #111d18;
+  --line: #203229;
+  --text: #edf6ef;
+  --muted: #84958b;
+  --chain: #3ddc91;
+  --chain-soft: #3ddc9122;
+  --ok: #3ddc91;
+  --hold: #f2bd61;
+  --cut: #ff6969;
+  --aux: #82aaff;
+  --idle: #5f7168;
+  --focus: #8ff0bf;
   --radius-l: 18px;
   --radius-s: 8px;
   color-scheme: dark;
-}
-:root[data-theme="light"] {
-  --ink: #f4f4f9;
-  --panel: #ffffff;
-  --panel-2: #eeeef6;
-  --line: #dcdde9;
-  --text: #171a2e;
-  --muted: #5d6180;
-  --chain: #1f6fe0;
-  --chain-soft: #1f6fe01c;
-  --ok: #12925c;
-  --hold: #b0730a;
-  --cut: #d2304a;
-  --idle: #8a8ea8;
-  --focus: #1f6fe0;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    --ink: #f4f4f9;
-    --panel: #ffffff;
-    --panel-2: #eeeef6;
-    --line: #dcdde9;
-    --text: #171a2e;
-    --muted: #5d6180;
-    --chain: #1f6fe0;
-    --chain-soft: #1f6fe01c;
-    --ok: #12925c;
-    --hold: #b0730a;
-    --cut: #d2304a;
-    --idle: #8a8ea8;
-    --focus: #1f6fe0;
-    color-scheme: light;
-  }
 }
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 24px; }
 body {
   margin: 0;
-  background: var(--ink);
+  background: radial-gradient(ellipse 70% 45% at 75% -5%, #16432c66, transparent 60%), var(--ink);
+  background-attachment: fixed;
   color: var(--text);
   font: 15px/1.55 "Geist", ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -72,7 +40,7 @@ a:hover { text-decoration: underline; }
 h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -.02em; }
 
 /* status colour plumbing: every element tagged t-* picks up --c */
-.t-ok { --c: var(--ok); } .t-hold { --c: var(--hold); } .t-cut { --c: var(--cut); } .t-chain { --c: var(--chain); } .t-idle { --c: var(--idle); }
+.t-ok { --c: var(--ok); } .t-hold { --c: var(--hold); } .t-cut { --c: var(--cut); } .t-chain { --c: var(--chain); } .t-aux { --c: var(--aux); } .t-idle { --c: var(--idle); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--idle)); margin-right: 8px; flex: none; }
 .tag {
   display: inline-block; font-size: 12.5px; font-weight: 600; padding: 2px 9px; border-radius: 99px;
@@ -84,7 +52,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -.02em; }
 .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
 .side {
   position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 22px;
-  padding: 26px 18px; border-right: 1px solid var(--line); background: var(--panel);
+  padding: 26px 18px; border-right: 1px solid var(--line); background: #080e0ccc; backdrop-filter: blur(16px);
 }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 650; font-size: 17px; letter-spacing: -.01em; padding: 0 8px; }
 .brand:hover { text-decoration: none; }
@@ -101,9 +69,6 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -.02em; }
 .netcard p { margin: 0 0 6px; display: flex; align-items: center; }
 .netcard p:first-child { font-weight: 600; }
 .netcard p:last-child { margin: 0; }
-.theme { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
-.theme button { font: inherit; font-size: 13px; border: 0; background: transparent; color: var(--muted); padding: 6px 0; border-radius: 7px; cursor: pointer; }
-.theme button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px #0003; }
 
 main { padding: 22px clamp(18px, 3.2vw, 44px) 64px; min-width: 0; max-width: 1360px; width: 100%; }
 .topbar { display: flex; align-items: center; gap: 18px; font-size: 13.5px; margin-bottom: 26px; }

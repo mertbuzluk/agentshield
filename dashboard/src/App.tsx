@@ -264,27 +264,6 @@ function useProxies(cfgs: ProxyCfg[]) {
   return st;
 }
 
-type Theme = "system" | "dark" | "light";
-function useTheme(): [Theme, (t: Theme) => void] {
-  const [theme, setTheme] = useState<Theme>(() => {
-    try {
-      return (localStorage.getItem("as-theme") as Theme) || "system";
-    } catch {
-      return "system";
-    }
-  });
-  useEffect(() => {
-    if (theme === "system") document.documentElement.removeAttribute("data-theme");
-    else document.documentElement.setAttribute("data-theme", theme);
-    try {
-      localStorage.setItem("as-theme", theme);
-    } catch {
-      /* private mode: theme just isn't remembered */
-    }
-  }, [theme]);
-  return [theme, setTheme];
-}
-
 /** What a company's proxy is doing right now, in plain words. */
 function companyState(s: any): { tone: Tone; word: string; line: string } {
   if (!s) return { tone: "idle", word: "Offline", line: "Proxy not reachable" };
@@ -320,7 +299,7 @@ function ThreatMap({ proxies, ps, labelOf, chainOk, block }: { proxies: ProxyCfg
         <text x={380} y={166} className="hub-name">Monad</text>
         <text x={380} y={182} className="hub-sub">{block ? `block ${block.toString()}` : "connecting"}</text>
       </g>
-      <g className="node t-chain">
+      <g className="node t-aux">
         <circle cx={auditors.x} cy={auditors.y} r={9} />
         <text x={auditors.x} y={auditors.y + 30} className="n-name">Auditors</text>
         <text x={auditors.x} y={auditors.y + 45} className="n-sub">vote with bonds</text>
@@ -395,7 +374,6 @@ const SECTIONS = [
 export function App() {
   const [dep, setDep] = useState<Deployment>();
   const [proxies, setProxies] = useState<ProxyCfg[]>([]);
-  const [theme, setTheme] = useTheme();
   const [navOpen, setNavOpen] = useState(false);
   useEffect(() => {
     fetch("/deployment.json").then((r) => r.json()).then(setDep).catch(() => {});
@@ -444,16 +422,9 @@ export function App() {
         </nav>
         <div className="side-foot">
           <div className="netcard">
-            <p><span className={`dot ${chainOk ? "t-ok" : "t-cut"}`} />{dep ? (testnet ? "Monad testnet" : `Local chain ${dep.chainId}`) : "No deployment found"}</p>
+            <p><span className={`dot ${chainOk ? "t-ok" : chain.error ? "t-cut" : "t-hold"}`} />{dep ? (testnet ? "Monad testnet" : `Local chain ${dep.chainId}`) : "No deployment found"}</p>
             <p className="muted">{chain.error ? `RPC error: ${chain.error}` : chain.block ? `Block ${chain.block.toString()}, chain ${dep?.chainId}` : "Connecting to RPC"}</p>
             <p className="muted">Proxies only read the chain. Nothing about your tool usage is written on-chain.</p>
-          </div>
-          <div className="theme" role="radiogroup" aria-label="Color theme">
-            {(["system", "dark", "light"] as Theme[]).map((t) => (
-              <button key={t} role="radio" aria-checked={theme === t} className={theme === t ? "on" : ""} onClick={() => setTheme(t)}>
-                {t[0].toUpperCase() + t.slice(1)}
-              </button>
-            ))}
           </div>
         </div>
       </aside>
@@ -463,7 +434,7 @@ export function App() {
           <button className="menu" aria-label="Open sections menu" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
           </button>
-          <span className="live"><span className={`dot ${chainOk ? "t-ok" : "t-cut"}`} />{chainOk ? `Live, updated ${chain.updatedAt ? clock(chain.updatedAt) : ""}` : "Waiting for chain data"}</span>
+          <span className="live"><span className={`dot ${chainOk ? "t-ok" : chain.error ? "t-cut" : "t-hold"}`} />{chain.error ? "Chain read failed, retrying" : chainOk ? `Live, updated ${chain.updatedAt ? clock(chain.updatedAt) : ""}` : "Connecting to Monad"}</span>
           {chain.pool !== undefined && <span className="muted">Bounty pool {mon(chain.pool)}</span>}
         </div>
 
@@ -480,7 +451,7 @@ export function App() {
             <span><i className="dot t-ok" />Protected, on an audited version</span>
             <span><i className="dot t-hold" />Rolled back or unaudited update</span>
             <span><i className="dot t-cut" />Blocked</span>
-            <span><i className="dot t-chain" />Shared state on Monad</span>
+            <span><i className="dot t-aux" />Auditors who vote with bonds</span>
           </div>
         </section>
 
