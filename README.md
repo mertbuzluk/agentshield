@@ -109,8 +109,8 @@ Nothing here holds real keys. Role keys for the testnet demo are **throwaway key
 machine** into `deployments/monad-testnet.roles.json`, which is git-ignored.
 
 ```bash
-npm run testnet:wallet     # creates throwaway role wallets locally, prints ONE address to fund
-#   -> paste that address into a faucet (≈1–2 MON)
+npm run testnet:wallet     # creates throwaway role wallets locally, prints ONE address to fund (needs ~4 MON: Monad reserves gas by gas limit)
+#   -> send ≈4 MON to that address (faucet or your own testnet wallet)
 npm run testnet            # funds roles, deploys, starts server + proxies + dashboard on Monad testnet
 npm run testnet:demo1      # second terminal
 npm run testnet:demo2

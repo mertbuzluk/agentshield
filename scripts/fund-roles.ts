@@ -8,7 +8,7 @@ if (NETWORK === "local") throw new Error("local accounts are pre-funded; nothing
 const keys = roleKeys();
 // Default funder = the generated deployer wallet (fund it via `npm run testnet:wallet`).
 const funder = (process.env.FUNDER_KEY as Hex | undefined) ?? keys.deployer;
-const amount = parseEther(process.env.FUND_EACH ?? "0.06");
+const amount = parseEther(process.env.FUND_EACH ?? "0.25");
 const dep = { chainId: 10143, rpcUrl: rpcUrl() };
 const pub = publicClient(dep);
 const w = walletClient(dep, funder);
