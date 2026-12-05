@@ -319,56 +319,12 @@ function ThreatMap({ proxies, ps, labelOf, chainOk, block }: { proxies: ProxyCfg
   );
 }
 
-function CompanyCard({ cfg, s, labelOf }: { cfg: ProxyCfg; s: any; labelOf: (h?: string) => string }) {
-  const st = companyState(s);
-  if (!s)
-    return (
-      <article className="company t-idle">
-        <header><h3>{cfg.name}</h3><span className="tag t-idle">Offline</span></header>
-        <p className="muted">Start the proxies with <code>npm run proxies</code>. Expected at {cfg.url}.</p>
-      </article>
-    );
-  const last = s.protections?.[s.protections.length - 1];
-  return (
-    <article className={`company t-${st.tone}`}>
-      <header>
-        <h3>{s.name}</h3>
-        <span className={`tag t-${st.tone}`}>{st.word}</span>
-      </header>
-      <p className="reason">{st.line}</p>
-      <dl>
-        <dt>Policy</dt>
-        <dd>{s.policy.mode}{s.policy.localScanner ? ", local scanner on" : ""}</dd>
-        <dt>Server offers</dt>
-        <dd><code title={s.primary?.hash}>{labelOf(s.primary?.hash)}</code> <span className={`dot t-${statusTone(s.primary?.status)}`} />{s.primary?.status ?? "unknown"}</dd>
-        <dt>Agents use</dt>
-        <dd><code title={s.decision.activeHash}>{s.decision.activeHash ? labelOf(s.decision.activeHash) : "nothing"}</code></dd>
-        <dt>Tool calls</dt>
-        <dd>{s.calls.allowed} allowed, {s.calls.blocked} blocked</dd>
-        <dt>Chain read</dt>
-        <dd>{s.lastSyncAgeMs == null ? "not yet" : s.lastSyncAgeMs < 1500 ? "just now" : `${(s.lastSyncAgeMs / 1000).toFixed(1)} s ago`}, {s.rpcCount} RPC{s.rpcCount === 1 ? "" : "s"}</dd>
-      </dl>
-      {last && (
-        <p className={`prot ${/Restored/.test(last.event) ? "t-ok" : ""}`}>
-          Kill-switch {last.event.replace(/^Version/, "version ").toLowerCase()} received at {clock(last.observedAt)} (block {last.blockNumber})
-        </p>
-      )}
-      <ol className="log" aria-label={`${s.name} proxy log`}>
-        {s.logs.slice(-5).reverse().map((l: any, i: number) => (
-          <li key={i} className={`lv-${l.level}`}><time>{clock(l.t)}</time>{l.msg}</li>
-        ))}
-      </ol>
-    </article>
-  );
-}
-
-const SECTIONS = [
-  ["network", "Network"],
+const NAV = [
+  ["overview", "Overview"],
   ["cases", "Threat cases"],
-  ["registry", "Tool registry"],
-  ["auditors", "Auditors and stake"],
+  ["tools", "Tools"],
+  ["auditors", "Auditors"],
   ["activity", "Chain activity"],
-  ["contracts", "Contracts"],
 ] as const;
 
 export function App() {
@@ -393,235 +349,161 @@ export function App() {
   const labelOf = (h?: string) => (h ? labels.get(h.toLowerCase()) ?? short(h) : "none");
 
   const online = proxies.filter((p) => ps[p.name]).length;
-  const protectedNow = proxies.filter((p) => companyState(ps[p.name]).tone !== "cut" && ps[p.name]).length;
+  const protectedNow = proxies.filter((p) => ps[p.name] && companyState(ps[p.name]).tone !== "cut").length;
   const openCases = chain.cases.filter((c) => c.status >= 1 && c.status <= 3).length;
-  const versions = chain.tools.flatMap((t) => t.versions);
+  const versions = chain.tools.flatMap((t) => t.versions.map((v) => ({ ...v, tool: t.name })));
   const killed = versions.filter((v) => v.status === "Revoked" || v.status === "Quarantined").length;
   const activeAuditors = chain.auditors.filter((a) => a.active).length;
   const lockedTotal = chain.auditors.reduce((s, a) => s + a.locked, 0n);
-  const maxLocked = chain.auditors.reduce((m, a) => (a.locked > m ? a.locked : m), 0n) || 1n;
+  const slashedTotal = chain.auditors.reduce((s, a) => s + a.slashed, 0n);
   const chainOk = !!chain.block && !chain.error;
   const loading = !chain.updatedAt;
-  const Loading = ({ what }: { what: string }) => <p className="empty loading">Reading {what} from {testnet ? "Monad testnet" : "the chain"}…</p>;
+  const dash = (v: number | string) => (loading ? "…" : v);
+  const statusDot = chainOk ? "t-ok" : chain.error ? "t-cut" : "t-hold";
 
   return (
     <div className="shell">
       <aside className={navOpen ? "side open" : "side"}>
-        <a className="brand" href="#network" onClick={() => setNavOpen(false)}>
+        <a className="brand" href="#overview" onClick={() => setNavOpen(false)}>
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 8v8c0 7-5 12-12 14C9 28 4 23 4 16V8z" /><path d="M10 16.5 14.5 21 22 12" /></svg>
           <span>AgentShield</span>
         </a>
         <nav aria-label="Sections">
-          {SECTIONS.map(([id, name]) => (
+          {NAV.map(([id, name]) => (
             <a key={id} href={`#${id}`} onClick={() => setNavOpen(false)}>
               {name}
-              {id === "cases" && openCases > 0 && <span className="count">{openCases} open</span>}
-              {id === "network" && proxies.length > 0 && <span className="count">{protectedNow}/{proxies.length}</span>}
+              {id === "cases" && openCases > 0 && <span className="count">{openCases}</span>}
             </a>
           ))}
         </nav>
-        <div className="side-foot">
-          <div className="netcard">
-            <p><span className={`dot ${chainOk ? "t-ok" : chain.error ? "t-cut" : "t-hold"}`} />{dep ? (testnet ? "Monad testnet" : `Local chain ${dep.chainId}`) : "No deployment found"}</p>
-            <p className="muted">{chain.error ? `RPC error: ${chain.error}` : chain.block ? `Block ${chain.block.toString()}, chain ${dep?.chainId}` : "Connecting to RPC"}</p>
-            <p className="muted">Proxies only read the chain. Nothing about your tool usage is written on-chain.</p>
-          </div>
+        <div className="netcard">
+          <p><span className={`dot ${statusDot}`} />{dep ? (testnet ? "Monad testnet" : `Local chain ${dep.chainId}`) : "No deployment found"}</p>
+          <p className="muted">{chain.error ? "RPC busy, retrying" : chain.block ? `Block ${chain.block.toString()}` : "Connecting"}</p>
+          <p className="muted small">Proxies only read the chain. Tool usage is never written on-chain.</p>
         </div>
       </aside>
 
       <main>
-        <div className="topbar">
+        <header className="topbar">
           <button className="menu" aria-label="Open sections menu" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
           </button>
-          <span className="live"><span className={`dot ${chainOk ? "t-ok" : chain.error ? "t-cut" : "t-hold"}`} />{chain.error ? "Chain read failed, retrying" : chainOk ? `Live, updated ${chain.updatedAt ? clock(chain.updatedAt) : ""}` : "Connecting to Monad"}</span>
-          {chain.pool !== undefined && <span className="muted">Bounty pool {mon(chain.pool)}</span>}
-        </div>
+          <div className="title">
+            <h1>The network that protects AI agents</h1>
+            <p>One company detects a poisoned tool. Every connected company is protected.</p>
+          </div>
+          <span className="chainpill"><span className={`dot ${statusDot}`} />{chainOk ? "Live on Monad" : chain.error ? "RPC busy" : "Connecting"}</span>
+        </header>
 
-        <section id="network" className="hero">
-          <div className="hero-copy">
-            <h1>One detection protects every company.</h1>
-            <p>
-              Each company runs a proxy between its AI agents and their tool servers. All proxies read one kill-switch on Monad. When a poisoned tool
-              version is quarantined there, every proxy moves its agents back to the last audited version within seconds.
-            </p>
-          </div>
-          <ThreatMap proxies={proxies} ps={ps} labelOf={labelOf} chainOk={chainOk} block={chain.block} />
-          <div className="legend" aria-hidden="true">
-            <span><i className="dot t-ok" />Protected, on an audited version</span>
-            <span><i className="dot t-hold" />Rolled back or unaudited update</span>
-            <span><i className="dot t-cut" />Blocked</span>
-            <span><i className="dot t-aux" />Auditors who vote with bonds</span>
-          </div>
+        <section id="overview" className="stats" aria-label="Network at a glance">
+          <div className="stat"><span>Companies protected</span><b>{protectedNow}<small>/{proxies.length}</small></b><em>{online} proxies online</em></div>
+          <div className="stat"><span>Accredited auditors</span><b>{dash(activeAuditors)}</b><em>vote with their own stake</em></div>
+          <div className="stat"><span>Open threat cases</span><b>{dash(openCases)}</b><em>{dash(chain.cases.length)} cases in total</em></div>
+          <div className="stat"><span>Versions blocked</span><b>{dash(killed)}<small>{loading ? "" : `/${versions.length}`}</small></b><em>quarantined or revoked</em></div>
         </section>
 
-        <section className="figures" aria-label="Network at a glance">
-          <div><b>{online}<small>/{proxies.length}</small></b><span>companies connected</span></div>
-          <div><b>{loading ? "…" : activeAuditors}</b><span>accredited auditors with stake</span></div>
-          <div><b>{loading ? "…" : openCases}</b><span>threat cases open</span></div>
-          <div><b>{loading ? "…" : <>{killed}<small>/{versions.length}</small></>}</b><span>versions quarantined or revoked</span></div>
-        </section>
+        <div className="grid">
+          <article className="panel">
+            <div className="phead">
+              <div><h2>Global threat network</h2><p>Live state of each company's proxy</p></div>
+              <span className={`tag ${chainOk ? "t-ok" : "t-hold"}`}>{chainOk ? "Live" : "Connecting"}</span>
+            </div>
+            <ThreatMap proxies={proxies} ps={ps} labelOf={labelOf} chainOk={chainOk} block={chain.block} />
+            <ul className="companies">
+              {proxies.map((p) => {
+                const st = companyState(ps[p.name]);
+                const s = ps[p.name];
+                return (
+                  <li key={p.name}>
+                    <span className={`dot t-${st.tone}`} />
+                    <b>{p.name}</b>
+                    <span className={`tag t-${st.tone}`}>{st.word}</span>
+                    <span className="muted">{s?.decision?.activeHash ? `on ${labelOf(s.decision.activeHash)}` : s ? "agents paused" : "proxy offline"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </article>
 
-        <section className="companies" aria-label="Company proxies">
-          {proxies.map((p) => <CompanyCard key={p.name} cfg={p} s={ps[p.name]} labelOf={labelOf} />)}
-        </section>
-
-        <section id="cases" className="block">
-          <div className="block-head">
-            <h2>Threat cases</h2>
-            <p>Every report locks a bond. Auditors vote with their own bond, appeals go to a timelocked arbitrator, and only provable fraud is punished.</p>
-          </div>
-          {loading ? <Loading what="threat cases" /> : chain.cases.length === 0 ? (
-            <p className="empty">No threat has been reported yet. A company's proxy files one automatically when its scanner finds a poisoned manifest.</p>
-          ) : (
-            <div className="tablewrap">
-              <table>
-                <thead><tr><th>Case</th><th>Version</th><th>Reporter and bond</th><th>Votes</th><th>Stage</th><th>Outcome</th></tr></thead>
-                <tbody>
-                  {chain.cases.map((c) => {
-                    const total = c.upheldVotes + c.rejectedVotes + c.fraudVotes || 1;
-                    const outTone: Tone = c.outcome === 1 ? "cut" : c.outcome === 3 ? "hold" : c.outcome === 2 ? "ok" : "idle";
+          <div className="stack">
+            <article id="cases" className="panel">
+              <div className="phead"><div><h2>Threat cases</h2><p>Bonded reports, decided by auditors</p></div></div>
+              {loading ? <p className="empty">Loading…</p> : chain.cases.length === 0 ? <p className="empty">No reports yet.</p> : (
+                <ul className="rows">
+                  {chain.cases.slice(0, 4).map((c) => {
+                    const t: Tone = c.status !== 4 ? "hold" : c.outcome === 1 ? "cut" : c.outcome === 2 ? "ok" : "hold";
+                    const word = c.status !== 4 ? CASE_STATUS[c.status] : c.outcome === 1 ? "Revoked" : c.outcome === 2 ? "Rejected" : "Fake report";
                     return (
-                      <tr key={c.id}>
-                        <td>#{c.id}</td>
-                        <td>
-                          <code title={c.manifestHash}>{labelOf(c.manifestHash)}</code>
-                          {!labels.has(c.manifestHash.toLowerCase()) && <small className="muted block-note">package artifact hash</small>}
-                        </td>
-                        <td><a href={addrUrl(c.reporter)} target="_blank" rel="noreferrer"><code>{short(c.reporter)}</code></a>, {mon(c.bond, 2)}</td>
-                        <td>
-                          <div className="votes" aria-label={`${c.upheldVotes} upheld, ${c.rejectedVotes} rejected, ${c.fraudVotes} fraudulent`}>
-                            <span className="t-cut" style={{ width: `${(c.upheldVotes / total) * 100}%` }} />
-                            <span className="t-ok" style={{ width: `${(c.rejectedVotes / total) * 100}%` }} />
-                            <span className="t-hold" style={{ width: `${(c.fraudVotes / total) * 100}%` }} />
-                          </div>
-                          <small className="muted">{c.upheldVotes} upheld, {c.rejectedVotes} rejected, {c.fraudVotes} fraud</small>
-                        </td>
-                        <td>{CASE_STATUS[c.status]}</td>
-                        <td>
-                          <span className={`tag t-${outTone}`}>{c.status === 4 ? VERDICT[c.outcome] : "Pending"}</span>
-                          {c.payloadInManifest && <small className="muted block-note">{c.status === 4 ? "Approvers slashed" : "Approvers' bonds at risk"}</small>}
-                        </td>
-                      </tr>
+                      <li key={c.id}>
+                        <span className={`ico t-${t}`}>{t === "cut" ? "!" : t === "ok" ? "✓" : "?"}</span>
+                        <div><b>{labels.has(c.manifestHash.toLowerCase()) ? labelOf(c.manifestHash) : `Package ${short(c.manifestHash)}`}</b><small>Case {c.id}, {c.upheldVotes + c.rejectedVotes + c.fraudVotes} auditor votes</small></div>
+                        <span className={`tag t-${t}`}>{word}</span>
+                      </li>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                </ul>
+              )}
+            </article>
 
-        <section id="registry" className="block">
-          <div className="block-head">
-            <h2>Tool registry</h2>
-            <p>A version is identified by the hash of its manifest, not by the label the server claims. Agents only run hashes that auditors approved.</p>
+            <article id="activity" className="panel">
+              <div className="phead"><div><h2>Chain activity</h2><p>Latest events on Monad</p></div></div>
+              {chain.feed.length === 0 ? <p className="empty">{chain.historyDone ? "No events yet." : "Loading…"}</p> : (
+                <ul className="rows">
+                  {chain.feed.slice(0, 5).map((f) => (
+                    <li key={f.key}>
+                      <span className={`dot t-${f.tone}`} />
+                      <div><b>{f.name}</b><small>{f.detail}</small></div>
+                      {txUrl(f.tx) ? <a href={txUrl(f.tx)} target="_blank" rel="noreferrer" className="blk">#{f.block.toString().slice(-5)}</a> : <span className="blk muted">#{f.block.toString().slice(-5)}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
           </div>
-          {loading ? <Loading what="the tool registry" /> : chain.tools.length === 0 && <p className="empty">No tools registered yet.</p>}
-          {chain.tools.map((t) => (
-            <div key={t.id} className="tool">
-              <h3>{t.name} <span className="muted">by <a href={addrUrl(t.publisher)} target="_blank" rel="noreferrer"><code>{short(t.publisher)}</code></a></span></h3>
+        </div>
+
+        <div className="grid bottom">
+          <article id="tools" className="panel">
+            <div className="phead"><div><h2>Monitored tools</h2><p>Each version is identified by its manifest hash</p></div></div>
+            {loading ? <p className="empty">Loading…</p> : (
               <div className="tablewrap">
                 <table>
-                  <thead><tr><th>Version</th><th>Manifest hash</th><th>Status</th><th>Approved by</th></tr></thead>
+                  <thead><tr><th>Tool</th><th>Version</th><th>Hash</th><th>Status</th></tr></thead>
                   <tbody>
-                    {t.versions.map((v) => (
+                    {versions.map((v) => (
                       <tr key={v.hash}>
-                        <td>{v.label}{v.hash === t.latestApproved && v.status === "Approved" && <small className="muted"> current</small>}</td>
+                        <td>{v.tool}</td>
+                        <td>{v.label}</td>
                         <td><code title={v.hash}>{short(v.hash)}</code></td>
                         <td><span className={`tag t-${statusTone(v.status)}`}>{v.status}</span></td>
-                        <td>{v.approvers.length ? v.approvers.map((a) => <code key={a}>{short(a)} </code>) : <span className="muted">nobody yet</span>}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </div>
+            )}
+          </article>
+
+          <article id="auditors" className="panel">
+            <div className="phead"><div><h2>Auditor stake</h2><p>Money at risk behind every decision</p></div></div>
+            <div className="big"><b>{loading ? "…" : Number(formatEther(lockedTotal)).toFixed(3)}</b><span>MON locked by {dash(chain.auditors.length)} auditors</span></div>
+            <dl className="facts">
+              <dt>Slashed for wrong approvals</dt><dd>{loading ? "…" : mon(slashedTotal)}</dd>
+              <dt>Bounty pool</dt><dd>{chain.pool !== undefined ? mon(chain.pool) : "…"}</dd>
+              <dt>Waiting for peer accreditation</dt>
+              <dd>{loading ? "…" : chain.candidates.filter((c) => !c.accredited).length === 0 ? "nobody" : chain.candidates.filter((c) => !c.accredited).map((c) => (
+                <a key={c.addr} href={addrUrl(c.addr)} target="_blank" rel="noreferrer"><code>{short(c.addr)}</code></a>
+              ))}</dd>
+            </dl>
+          </article>
+        </div>
+
+        <footer className="foot">
+          <span>{testnet ? "Monad testnet, chain 10143" : `Local chain ${dep?.chainId ?? ""}`}</span>
+          {dep && (["ToolRegistry", "GlobalRevocation", "ThreatCaseManager", "StakeVault"] as const).map((k) => (
+            <a key={k} href={addrUrl(dep.contracts[k])} target="_blank" rel="noreferrer">{k}</a>
           ))}
-        </section>
-
-        <section id="auditors" className="block">
-          <div className="block-head">
-            <h2>Auditors and stake</h2>
-            <p>Auditors lock MON behind every approval and vote. A wrong approval is slashed by rule. New auditors are admitted by two existing auditors who vouch with their own bond.</p>
-          </div>
-          {loading ? <Loading what="auditor stakes" /> : <div className="split">
-            <div className="tablewrap">
-              <table>
-                <thead><tr><th>Auditor</th><th>Locked stake</th><th>Free</th><th>Slashed</th><th>Status</th></tr></thead>
-                <tbody>
-                  {chain.auditors.map((a) => (
-                    <tr key={a.addr}>
-                      <td><a href={addrUrl(a.addr)} target="_blank" rel="noreferrer"><code>{short(a.addr)}</code></a></td>
-                      <td>
-                        <div className="meter"><span style={{ width: `${Number((a.locked * 100n) / maxLocked)}%` }} /></div>
-                        {mon(a.locked)}
-                      </td>
-                      <td>{mon(a.free)}</td>
-                      <td className={a.slashed ? "txt-cut" : "muted"}>{a.slashed ? mon(a.slashed) : "none"}</td>
-                      <td><span className={`tag t-${a.active ? "ok" : "idle"}`}>{a.active ? "Accredited" : "Not active"}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="sidepanel">
-              <div className="kpi"><b>{mon(lockedTotal, 3)}</b><span>locked by auditors</span></div>
-              <div className="kpi"><b>{chain.pool !== undefined ? mon(chain.pool, 3) : "…"}</b><span>bounty pool, fed by slashes</span></div>
-              <h3>Peer accreditation queue</h3>
-              {chain.candidates.length === 0 ? (
-                <p className="muted">Nobody is waiting. Two accredited auditors can vouch for a newcomer with <code>sponsorAuditor</code>.</p>
-              ) : (
-                <ul className="cands">
-                  {chain.candidates.map((c) => (
-                    <li key={c.addr}>
-                      <a href={addrUrl(c.addr)} target="_blank" rel="noreferrer"><code>{short(c.addr)}</code></a>
-                      <span>{c.sponsors.length} of 2 sponsors</span>
-                      <span className="muted">
-                        {c.accredited ? "accredited" : c.executableAt ? (c.executableAt > Date.now() ? `council can veto until ${new Date(c.executableAt).toLocaleString()}` : "ready to finalize") : "waiting for a second sponsor"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>}
-        </section>
-
-        <section id="activity" className="block">
-          <div className="block-head">
-            <h2>Chain activity</h2>
-            <p>Every report, vote, quarantine, ruling and accreditation is a public event. Open any of them on the explorer.</p>
-          </div>
-          {chain.feed.length === 0 ? (
-            chain.historyDone ? <p className="empty">No events since the contracts were deployed.</p> : <Loading what="on-chain events" />
-          ) : (
-            <>
-            {!chain.historyDone && <p className="muted note">Loading older events back to the deploy block…</p>}
-            <ol className="feed">
-              {chain.feed.map((f) => (
-                <li key={f.key}>
-                  <span className={`dot t-${f.tone}`} />
-                  <span className="f-name">{f.name}</span>
-                  <span className="f-detail muted">{f.detail}</span>
-                  {txUrl(f.tx) ? <a className="f-blk" href={txUrl(f.tx)} target="_blank" rel="noreferrer">block {f.block.toString()}</a> : <span className="f-blk muted">block {f.block.toString()}</span>}
-                </li>
-              ))}
-            </ol>
-            </>
-          )}
-        </section>
-
-        <section id="contracts" className="block">
-          <div className="block-head">
-            <h2>Contracts</h2>
-            <p>{testnet ? "Deployed on Monad testnet (chain 10143)." : "Deployed on the local development chain."} Deploy block {dep?.deployBlock ?? "unknown"}.</p>
-          </div>
-          <ul className="contracts">
-            {dep && Object.entries(dep.contracts).map(([k, v]) => (
-              <li key={k}><span>{k}</span>{addrUrl(v!) ? <a href={addrUrl(v!)} target="_blank" rel="noreferrer"><code>{v}</code></a> : <code>{v}</code>}</li>
-            ))}
-          </ul>
-        </section>
+        </footer>
       </main>
       {navOpen && <div className="scrim" onClick={() => setNavOpen(false)} />}
     </div>

@@ -10,6 +10,13 @@ proxy in a few hundred milliseconds.
 
 ![dashboard](docs/dashboard.png)
 
+## Frontend
+
+* `frontend/index.html`: the project's landing page and demo walkthrough (static, no build). Deploy it
+  on Vercel by importing this repository with **Root Directory = `frontend`** (framework: Other).
+* `dashboard/`: the live dashboard, reading the Monad testnet contracts and the local company proxies
+  (`npm run testnet`, then open http://127.0.0.1:5173).
+
 ## Live on Monad testnet (chain 10143)
 
 The current contracts (peer accreditation, vote bonds, ERC-792 arbitrator with timelock, council
