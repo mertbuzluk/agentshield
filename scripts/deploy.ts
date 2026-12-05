@@ -3,7 +3,7 @@
 //   NETWORK=monad-testnet npx tsx scripts/deploy.ts          (needs funded role keys, see fund-roles.ts)
 import { readFileSync, writeFileSync } from "node:fs";
 import { type Abi, type Hex } from "viem";
-import { publicClient, walletClient, StakeVaultAbi, SecurityCouncilAbi, ToolRegistryAbi, GlobalRevocationAbi, ThreatCaseManagerAbi } from "../shield/index.js";
+import { publicClient, walletClient, StakeVaultAbi, SecurityCouncilAbi, ToolRegistryAbi, GlobalRevocationAbi, ThreatCaseManagerAbi, CouncilArbitratorAbi, MockERC8257RegistryAbi } from "../shield/index.js";
 import { addr, DEP_PATH, extraRpcUrls, NETWORK, roleKeys, rpcUrl, send } from "./lib.js";
 
 const bytecode = JSON.parse(readFileSync("shield/bytecode.json", "utf8")) as Record<string, Hex>;
@@ -30,11 +30,17 @@ const council = await deploy("SecurityCouncil", SecurityCouncilAbi as Abi, [[add
 const vault = await deploy("StakeVault", StakeVaultAbi as Abi, [PARAMS.minAuditorStake, council]);
 const registry = await deploy("ToolRegistry", ToolRegistryAbi as Abi, [vault, PARAMS.requiredApprovals, PARAMS.approvalBond, PARAMS.updateDelay]);
 const revocation = await deploy("GlobalRevocation", GlobalRevocationAbi as Abi, [council, registry, PARAMS.maxQuarantine]);
+const arbitrator = await deploy("CouncilArbitrator", CouncilArbitratorAbi as Abi, [council, PARAMS.rulingDelay]);
 const cases = await deploy("ThreatCaseManager", ThreatCaseManagerAbi as Abi, [
-  vault, registry, revocation, council,
-  PARAMS.reporterBond, PARAMS.challengeBond, PARAMS.reporterReward,
-  PARAMS.auditorQuorum, PARAMS.votingPeriod, PARAMS.challengeWindow,
+  vault, registry, revocation, arbitrator,
+  {
+    reporterBond: PARAMS.reporterBond, challengeBond: PARAMS.challengeBond, reporterReward: PARAMS.reporterReward,
+    voteBond: PARAMS.voteBond, voterReward: PARAMS.voterReward,
+    auditorQuorum: PARAMS.auditorQuorum, votingPeriod: PARAMS.votingPeriod, challengeWindow: PARAMS.challengeWindow,
+  },
 ]);
+// reference ERC-8257 registry (no canonical deployment on Monad testnet yet) for the bridge demo
+const erc8257 = await deploy("MockERC8257Registry", MockERC8257RegistryAbi as Abi, []);
 
 const dep = {
   network: NETWORK,
@@ -42,7 +48,7 @@ const dep = {
   rpcUrl: base.rpcUrl,
   rpcUrls: extraRpcUrls(),
   deployBlock: startBlock.toString(),
-  contracts: { SecurityCouncil: council, StakeVault: vault, ToolRegistry: registry, GlobalRevocation: revocation, ThreatCaseManager: cases },
+  contracts: { SecurityCouncil: council, StakeVault: vault, ToolRegistry: registry, GlobalRevocation: revocation, ThreatCaseManager: cases, CouncilArbitrator: arbitrator, MockERC8257Registry: erc8257 },
 };
 const k = keys.deployer;
 await send(dep, k, "vault.setManager(registry)", { address: vault, abi: StakeVaultAbi as Abi, functionName: "setManager", args: [registry, true] });

@@ -53,14 +53,15 @@ Kod incelemesi bu repodaki kontratlar, proxy ve parametreler üzerinden yapıld�
 | # | Zayıflık | Durum |
 |---|---|---|
 | **Z1** | Gerçek saldırıların çoğu manifestte değil kodda (postmark-mcp). Manifest hash'i değişmeyen bir kod saldırısı yakalanmıyordu, `packageHash` hiç kontrol edilmiyordu | ✅ Kapatıldı |
-| **Z2** | Sybil denetçiler: 0.02 MON yatıran herkes denetçi olabiliyordu. Kukla bir denetçi zararlı sürümü onaylayabilir, iki kukla meşru bir sürümü iptal ettirebilirdi | ✅ Kapatıldı (akreditasyon). Teminat ağırlıklı oy ve yanlış oy cezası açık |
+| **Z2** | Sybil denetçiler: 0.02 MON yatıran herkes denetçi olabiliyordu. Kukla bir denetçi zararlı sürümü onaylayabilir, iki kukla meşru bir sürümü iptal ettirebilirdi | ✅ Kapatıldı: akreditasyon + her oyda kilitlenen oy teminatı ve nihai karara ters oy verene ceza (Kleros tarzı tutarlılık). Teminat ağırlığı bilerek yok: akreditasyon varken ağırlık balinaya güç verir |
 | **Z3** | Kanıt paketi `file://` ile ihbarcının diskinde kalıyordu, başka kurumdaki denetçi göremiyordu | ✅ Kapatıldı (HTTP ve içerik adresli). IPFS sabitleme açık |
 | **Z4** | Tek RPC: Monad RPC'si 429 verince her şey fail-closed oluyordu. Tek RPC yalan da söyleyebilir | ✅ Kapatıldı (çoklu RPC, en kısıtlayıcı cevap) |
-| **Z5** | Merkezi 2/3 konsey | 🟡 Kısmen: normal akışta artık konsey gerekmiyor, çünkü denetçi çoğunluğu otomatik karantina başlatıyor. Konsey yalnızca acil durum ve itiraz için. Timelock, rotasyon ve Kleros/UMA açık |
-| **Z6** | Teşvikler: denetçiye oy ücreti yok, ödül sabit | ⬜ Açık |
+| **Z5** | Merkezi 2/3 konsey | ✅ Büyük ölçüde kapatıldı: normal akışta konsey yok (denetçi çoğunluğu otomatik karantina). İtirazlar artık değiştirilebilir bir **ERC-792 hakemine** gidiyor (Kleros ile uyumlu arayüz). Varsayılan hakem konsey, ama **açık zaman kilidinin** arkasında: karar önce kuyruğa girer, herkes görür, süre dolmadan uygulanamaz, üye onayını geri çekebilir. Kalan: konsey üyelik rotasyonu ve akreditasyonun konseyden alınması |
+| **Z6** | Teşvikler: denetçiye oy ücreti yok, ödül sabit | ✅ Kapatıldı: nihai kararla tutarlı oy veren denetçi teminatını geri alır + havuzdan ödül alır, tutarsız olanın teminatı havuza gider. Havuz yanlış oylar, kaybedilen itirazlar ve sahte ihbarlarla kendini besler |
 | **Z7** | Geri dönüş endpoint'i yayıncının kontrolünde, aynı URL'nin arkasında kod değişebilir | ✅ Kapatıldı (geri dönülen paketin hash'i doğrulanıyor) |
 | **Z8** | Proxy entegrasyon testi ve kontrat invariant testi yok | 🟡 Kısmen: 3 uçtan uca demo ve 7 TS testi var. Invariant ve fuzz testleri açık |
-| **Z9** | ERC-8257 ile hash uyumsuzluğu (JCS + keccak ile NFC + SHA-256) | ⬜ Açık |
+| **Z9** | ERC-8257 ile hash uyumsuzluğu (JCS + keccak ile NFC + SHA-256) | ✅ Kapatıldı: proxy `hashScheme: "erc8257"` ile keccak256(JCS) hesaplar, kanıt paketi de bu şemayla doğrulanır. ERC-8257 araçları zincirde içe aktarılır (Demo 4) |
+| **Z10** | Yayıncı kayıt olmazsa sistem aracı koruyamıyordu (benimsenme sorunu) | ✅ Kapatıldı: (a) ERC-8257'deki her araç tek işlemle, izin gerekmeden içe aktarılır, yayıncı zincirden okunur; (b) hiçbir registry'de olmayan araçlar **topluluk listesi** ile eklenir, kullanan şirket gözlediği sürümü sabitler, denetçiler onaylar. Sabitleyen kişi o sürümü denetleyemez ve davasında oy veremez |
 
 ---
 
@@ -70,10 +71,11 @@ Kod incelemesi bu repodaki kontratlar, proxy ve parametreler üzerinden yapıld�
 
 Rakiplerde bulunmayan dört somut özellik:
 
-1. Kurumlar arası paylaşılan, hash'e (manifest **veya** paket) özel kill-switch.
+1. Kurumlar arası paylaşılan, hash'e (manifest **veya** paket) özel kill-switch. Yayıncının katılmasını beklemez: ERC-8257 araçları ve topluluk listesi.
 2. Üç sonuçlu dava süreci (Upheld / Rejected / Fraudulent) ve sahte kanıtın hash ile objektif tespiti.
 3. Engellemek yerine doğrulanmış güvenli sürüme otomatik geri dönüş.
 4. Kod düzeyindeki saldırıda (postmark tipi) yalnızca zararlı artifact'ın iptal edilmesi, aynı manifesti taşıyan temiz sürümün kullanılmaya devam etmesi.
+5. Denetçiler için para kazandıran ve yanlış oyu cezalandıran teşvik modeli; itirazlar değiştirilebilir bir ERC-792 hakemine gider (konsey yalnızca zaman kilitli varsayılan).
 
 ---
 
@@ -81,13 +83,11 @@ Rakiplerde bulunmayan dört somut özellik:
 
 | # | İyileştirme | Kapattığı zayıflık |
 |---|---|---|
-| 1 | **ERC-8257 köprüsü:** ERC-8257 araçlarını içe aktaran bir adaptör ve JCS + keccak hash modu. Konumlama: "ERC-8257 araçlarının kill-switch'i" | Z9 |
-| 2 | **Teminat ağırlıklı oy ve yanlış oy cezası:** konseyin tersine çevirdiği kararda yanlış oy veren denetçi ceza alır. Akreditasyonun üstüne ikinci bir katman | Z2 |
-| 3 | **Teşvikler:** oy veren denetçiye ihbar teminatından pay, ödülün havuzun yüzdesi olarak belirlenmesi | Z6 |
-| 4 | **Konsey timelock'u ve Kleros/UMA adaptör arayüzü** | Z5 |
-| 5 | **Foundry invariant testleri** (bakiye korunumu, çifte ceza olmaması) ve proxy entegrasyon testleri | Z8 |
-| 6 | **IPFS'e kanıt sabitleme** (bugün HTTP + içerik adresli) | Z3 |
-| 7 | **npm `integrity` / OCI digest doğrudan desteği** (bugün yerel dosya SHA-256) | Z1 |
+| 1 | **Konsey rotasyonu ve akreditasyonun DAO/denetçi oyuna taşınması** | Z5 |
+| 2 | **Gerçek Kleros veya UMA adaptörü** (arayüz hazır, Monad'da henüz yok) | Z5 |
+| 3 | **Foundry invariant testleri** (bakiye korunumu, çifte ceza olmaması) ve proxy entegrasyon testleri | Z8 |
+| 4 | **IPFS'e kanıt sabitleme** (bugün HTTP + içerik adresli) | Z3 |
+| 5 | **npm `integrity` / OCI digest doğrudan desteği** (bugün yerel dosya SHA-256) | Z1 |
 
 ---
 
@@ -106,6 +106,21 @@ Rakiplerde bulunmayan dört somut özellik:
 | **Denetçi listesi zincirde:** dashboard artık bütün denetçileri gösteriyor | `StakeVault.getAuditors` | `test_AuditorListIsIndexed` |
 
 Test durumu: 24 Solidity testi ve 7 TypeScript testi geçiyor. Demo 1, 2 ve 3 yerel zincirde uçtan uca geçti.
+
+---
+
+## 7. İkinci tur: jürinin soracağı dört zayıf nokta (5 Aralık 2026)
+
+| Jüri sorusu | Değişiklik | Nerede | Kanıt |
+|---|---|---|---|
+| "Yayıncılar neden kayıt olsun?" | **Yayıncı gerekmez.** `importErc8257Tool` ERC-8257'deki bir aracı izin gerekmeden içe aktarır (yayıncı = ERC-8257 creator, zincirden okunur). `syncErc8257` güncellemeyi yeni bir *Pending* sürüm olarak çeker: denetlenmeden ve bekleme süresi dolmadan güvenilmez. `listCommunityTool` hiçbir registry'de olmayan araçlar için | `ToolRegistry`, `MockERC8257Registry` | **Demo 4**, `test_Erc8257ToolImportedAndUpdatesNeedAudit`, `test_CommunityListedToolProtectedWithoutPublisher` |
+| "ERC-8257 hash'leri uyumlu mu?" | `hashScheme: "erc8257"` = keccak256(JCS). RFC 8785 anahtar sırası ve sayı biçimi test edildi; kanıt paketleri şemayı taşır | `shield/manifest.ts`, `shield/evidence.ts` | TS testi |
+| "Konsey merkezi değil mi?" | İtirazlar **ERC-792 hakem arayüzüne** gider, Kleros'a takılabilir. Varsayılan `CouncilArbitrator` kararları **açık zaman kilidiyle** uygular (kuyruk → bekleme → herkes uygulayabilir), üye bu sürede onayını geri çekebilir. Konseyin doğrudan karar fonksiyonu kaldırıldı | `CouncilArbitrator`, `ThreatCaseManager.rule` | Demo 2, `test_CouncilRulingCanBeWithdrawnDuringTimelock`, `test_OnlyArbitratorCanRule` |
+| "Denetçi neden dürüst oy versin?" | Her oy **oy teminatı** kilitler. Nihai kararla tutarlı olan teminatını geri alır ve havuzdan ödül alır; tutarsız olanın teminatı havuza gider. Uzlaşma olmadan zaman aşımıyla kapanan davada kimse ceza almaz | `ThreatCaseManager._settleVoters` | `test_CoherentVotersRewardedMinoritySlashed`, `test_AutoQuarantineLiftedWhenAppealWins` |
+
+Test durumu: 30 Solidity testi ve 8 TypeScript testi geçiyor. Demo 1, 2, 3 ve 4 yerel zincirde uçtan uca geçti.
+
+**Bilerek yapılmayanlar:** Teminat ağırlıklı oy yok, çünkü akreditasyon varken ağırlık zengin denetçiye güç verir. Bir kişi bir oy, artı her oyda risk. Gerçek Kleros Monad testnet'te olmadığı için arayüz hazır ama varsayılan hakem zaman kilitli konsey.
 
 ---
 

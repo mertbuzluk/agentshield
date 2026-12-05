@@ -62,3 +62,17 @@ test("output guard flags injection inside a tool response", async () => {
   assert.ok(bad.some((f) => f.severity === "high"));
   assert.equal(scanToolResult("web_search", { content: [{ type: "text", text: "Monad is an EVM L1." }] }).length, 0);
 });
+
+test("ERC-8257 scheme: keccak256 over JCS (RFC 8785 key order + number form), evidence verifies under it", async () => {
+  const { manifestHashErc8257 } = await import("../shield/index.js");
+  const { keccak256, toBytes } = await import("viem");
+  // RFC 8785 sorts by UTF-16 code units: \r (0x0d) < "1" (0x31) < ö (0xf6) < € (0x20ac)
+  assert.equal(canonicalJson({ "€": 1, ö: 2, "1": 3, "\r": 4, n: [1e21, 0.1, -0] }), '{"\\r":4,"1":3,"n":[1e+21,0.1,0],"ö":2,"€":1}');
+  const m = buildManifest("s", clean);
+  assert.equal(manifestHashErc8257(m), keccak256(toBytes(canonicalJson(m))));
+  assert.notEqual(manifestHashErc8257(m), manifestHash(m));
+  const b = buildEvidence({ toolId: "0x01", observed: buildManifest("s", poisoned), baseline: m, findings: [], observer: "t", hashScheme: "erc8257" });
+  assert.equal(b.reportedHash, manifestHashErc8257(buildManifest("s", poisoned)));
+  assert.equal(verifyEvidence(b).consistent, true);
+  assert.equal(verifyEvidence({ ...b, hashScheme: undefined }).consistent, false, "scheme is part of what is verified");
+});

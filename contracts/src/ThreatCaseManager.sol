@@ -4,22 +4,27 @@ pragma solidity ^0.8.28;
 import {StakeVault} from "./StakeVault.sol";
 import {ToolRegistry} from "./ToolRegistry.sol";
 import {GlobalRevocation} from "./GlobalRevocation.sol";
-import {SecurityCouncil} from "./SecurityCouncil.sol";
+import {IArbitrator, IArbitrable} from "./interfaces/IArbitration.sol";
 
 /// @title ThreatCaseManager
 /// @notice Due process for threat reports.
 ///
 ///   reportThreat (bonded) ──► auditors vote ──► Decided ──(challenge window)──► resolveCase
 ///                                  │                 │
-///                                  │                 └─ challengeCase (bonded) ──► council arbitrate
-///                                  └─ publisher challenge while Open ───────────► council arbitrate
+///                                  │                 └─ challengeCase (bonded) ──► ERC-792 arbitrator
+///                                  └─ publisher challenge while Open ───────────► ERC-792 arbitrator
 ///
 ///   Three outcomes, so "rejected" never implies "punished":
 ///     Upheld     -> version revoked, reporter bond returned + bounty, approvers slashed ONLY if the
 ///                   payload is inside the approved manifest bytes (objectively checkable by hash).
 ///     Rejected   -> bond returned, quarantine lifted, nobody slashed.
 ///     Fraudulent -> reporter bond slashed to the publisher, quarantine lifted.
-contract ThreatCaseManager {
+///
+///   Auditor incentives (Schelling-style, like Kleros jurors): every vote locks `voteBond`.
+///   Voters who match the FINAL outcome get their bond back plus `voterReward` from the bounty
+///   pool; voters who don't lose the bond to the pool. Appeals go to a pluggable ERC-792
+///   arbitrator (CouncilArbitrator with a public timelock by default, Kleros-compatible).
+contract ThreatCaseManager is IArbitrable {
     enum Verdict {
         None,
         Upheld,
@@ -57,14 +62,34 @@ contract ThreatCaseManager {
         uint8 inManifestVotes;
     }
 
+    struct Params {
+        uint256 reporterBond;
+        uint256 challengeBond;
+        uint256 reporterReward;
+        uint256 voteBond;
+        uint256 voterReward;
+        uint8 auditorQuorum;
+        uint64 votingPeriod;
+        uint64 challengeWindow;
+    }
+
+    /// @notice ERC-792 ruling codes (0 = arbitrator refused to rule -> treated as Rejected).
+    uint256 public constant RULING_UPHELD = 1;
+    uint256 public constant RULING_UPHELD_IN_MANIFEST = 2;
+    uint256 public constant RULING_REJECTED = 3;
+    uint256 public constant RULING_FRAUDULENT = 4;
+    uint256 public constant RULING_CHOICES = 4;
+
     StakeVault public immutable vault;
     ToolRegistry public immutable registry;
     GlobalRevocation public immutable revocation;
-    SecurityCouncil public immutable council;
+    IArbitrator public immutable arbitrator;
 
     uint256 public immutable reporterBond;
     uint256 public immutable challengeBond;
     uint256 public immutable reporterReward;
+    uint256 public immutable voteBond;
+    uint256 public immutable voterReward;
     uint8 public immutable auditorQuorum;
     uint64 public immutable votingPeriod;
     uint64 public immutable challengeWindow;
@@ -73,8 +98,9 @@ contract ThreatCaseManager {
     mapping(uint256 => Case) internal _cases;
     mapping(bytes32 => uint256) public activeCaseOf; // manifestHash => caseId (0 = none)
     mapping(uint256 => mapping(address => Verdict)) public voteOf;
-    mapping(bytes32 => mapping(address => bool)) public arbitrationConfirmed; // actionId => member
-    mapping(bytes32 => uint8) public arbitrationConfirmations;
+    mapping(uint256 => address[]) internal _voters; // caseId => auditors who voted
+    mapping(uint256 => uint256) public caseOfDispute; // arbitrator disputeID => caseId
+    mapping(uint256 => uint256) public disputeOfCase; // caseId => disputeID
 
     event ThreatReported(
         uint256 indexed caseId,
@@ -91,7 +117,8 @@ contract ThreatCaseManager {
     );
     event CaseDecided(uint256 indexed caseId, Verdict proposed, uint64 challengeEnds);
     event CaseChallenged(uint256 indexed caseId, address indexed challenger, bytes32 reasonHash, string uri);
-    event ArbitrationVote(uint256 indexed caseId, address indexed member, Verdict verdict, bool payloadInManifest);
+    event DisputeOpened(uint256 indexed caseId, uint256 indexed disputeID);
+    event VoterSettled(uint256 indexed caseId, address indexed auditor, bool coherent, uint256 amount);
     event CaseResolved(uint256 indexed caseId, Verdict outcome, bool payloadInManifest);
     event ApproverSlashed(uint256 indexed caseId, address indexed auditor, uint256 amount);
 
@@ -107,31 +134,28 @@ contract ThreatCaseManager {
     error NotAllowed();
     error TooEarly();
     error WindowClosed();
-    error NotCouncil();
+    error NotArbitrator();
     error BadVerdict();
 
     constructor(
         StakeVault _vault,
         ToolRegistry _registry,
         GlobalRevocation _revocation,
-        SecurityCouncil _council,
-        uint256 _reporterBond,
-        uint256 _challengeBond,
-        uint256 _reporterReward,
-        uint8 _auditorQuorum,
-        uint64 _votingPeriod,
-        uint64 _challengeWindow
+        IArbitrator _arbitrator,
+        Params memory p
     ) {
         vault = _vault;
         registry = _registry;
         revocation = _revocation;
-        council = _council;
-        reporterBond = _reporterBond;
-        challengeBond = _challengeBond;
-        reporterReward = _reporterReward;
-        auditorQuorum = _auditorQuorum;
-        votingPeriod = _votingPeriod;
-        challengeWindow = _challengeWindow;
+        arbitrator = _arbitrator;
+        reporterBond = p.reporterBond;
+        challengeBond = p.challengeBond;
+        reporterReward = p.reporterReward;
+        voteBond = p.voteBond;
+        voterReward = p.voterReward;
+        auditorQuorum = p.auditorQuorum;
+        votingPeriod = p.votingPeriod;
+        challengeWindow = p.challengeWindow;
     }
 
     // ---------------------------------------------------------------- report
@@ -184,11 +208,13 @@ contract ThreatCaseManager {
         // Conflict-of-interest rules: no judging your own report, your own tool, or your own approval.
         if (
             msg.sender == c.reporter || msg.sender == registry.getTool(c.toolId).publisher
-                || registry.isApprover(c.manifestHash, msg.sender)
+                || registry.isApprover(c.manifestHash, msg.sender) || registry.publishedBy(c.manifestHash) == msg.sender
         ) revert ConflictOfInterest();
         if (voteOf[caseId][msg.sender] != Verdict.None) revert AlreadyVoted();
 
         voteOf[caseId][msg.sender] = verdict;
+        _voters[caseId].push(msg.sender);
+        if (voteBond > 0) vault.lockStake(msg.sender, voteBond, _ref(caseId, "VOTE"));
         uint8 tally;
         if (verdict == Verdict.Upheld) {
             tally = ++c.upheldVotes;
@@ -216,12 +242,14 @@ contract ThreatCaseManager {
     // ---------------------------------------------------------------- appeal
 
     /// @notice Publisher may object while the case is open or after an Upheld decision.
-    ///         Reporter may appeal a Rejected/Fraudulent decision. Escalates to the council.
+    ///         Reporter may appeal a Rejected/Fraudulent decision. Escalates to the ERC-792 arbitrator.
+    ///         msg.value = challengeBond + arbitrator.arbitrationCost("").
     function challengeCase(uint256 caseId, bytes32 reasonHash, string calldata uri) external payable {
         Case storage c = _cases[caseId];
-        if (msg.value < challengeBond) revert BondTooLow();
+        uint256 cost = arbitrator.arbitrationCost("");
+        if (msg.value < challengeBond + cost) revert BondTooLow();
         address publisher = registry.getTool(c.toolId).publisher;
-        bool publisherOk = msg.sender == publisher
+        bool publisherOk = publisher != address(0) && msg.sender == publisher
             && (c.status == Status.Open || (c.status == Status.Decided && c.proposed == Verdict.Upheld));
         bool reporterOk = msg.sender == c.reporter && c.status == Status.Decided && c.proposed != Verdict.Upheld;
         if (!publisherOk && !reporterOk) revert NotAllowed();
@@ -230,24 +258,28 @@ contract ThreatCaseManager {
         c.status = Status.Disputed;
         c.challenger = msg.sender;
         c.challengeBond = challengeBond;
-        vault.depositFor{value: msg.value}(msg.sender);
+        vault.depositFor{value: msg.value - cost}(msg.sender);
         vault.lockStake(msg.sender, challengeBond, _ref(caseId, "CHALLENGE"));
+        uint256 disputeID = arbitrator.createDispute{value: cost}(RULING_CHOICES, abi.encode(caseId));
+        caseOfDispute[disputeID] = caseId;
+        disputeOfCase[caseId] = disputeID;
         emit CaseChallenged(caseId, msg.sender, reasonHash, uri);
+        emit DisputeOpened(caseId, disputeID);
     }
 
-    /// @notice Council members vote on a disputed case; executes once `threshold` agree on the same ruling.
-    function arbitrate(uint256 caseId, Verdict verdict, bool payloadInManifest) external {
-        if (!council.isMember(msg.sender)) revert NotCouncil();
+    /// @notice ERC-792 callback. Only the configured arbitrator can rule.
+    function rule(uint256 disputeID, uint256 ruling) external {
+        if (msg.sender != address(arbitrator)) revert NotArbitrator();
+        uint256 caseId = caseOfDispute[disputeID];
         Case storage c = _cases[caseId];
-        if (c.status != Status.Disputed) revert BadStatus();
-        if (verdict == Verdict.None) revert BadVerdict();
-        bool flag = verdict == Verdict.Upheld && payloadInManifest;
-        bytes32 actionId = keccak256(abi.encode(caseId, verdict, flag));
-        if (arbitrationConfirmed[actionId][msg.sender]) revert AlreadyVoted();
-        arbitrationConfirmed[actionId][msg.sender] = true;
-        uint8 n = ++arbitrationConfirmations[actionId];
-        emit ArbitrationVote(caseId, msg.sender, verdict, flag);
-        if (n < council.threshold()) return;
+        if (c.status != Status.Disputed || disputeOfCase[caseId] != disputeID) revert BadStatus();
+        emit Ruling(msg.sender, disputeID, ruling);
+
+        Verdict verdict;
+        if (ruling == RULING_UPHELD || ruling == RULING_UPHELD_IN_MANIFEST) verdict = Verdict.Upheld;
+        else if (ruling == RULING_FRAUDULENT) verdict = Verdict.Fraudulent;
+        else verdict = Verdict.Rejected; // RULING_REJECTED, or 0 = refused to arbitrate
+        bool flag = ruling == RULING_UPHELD_IN_MANIFEST;
 
         // settle the appeal bond: the challenger gets it back only if the ruling went their way
         bool challengerWon = c.challenger == c.reporter ? verdict == Verdict.Upheld : verdict != Verdict.Upheld;
@@ -256,7 +288,7 @@ contract ThreatCaseManager {
         } else {
             vault.slash(c.challenger, c.challengeBond, address(0), _ref(caseId, "CHALLENGE"));
         }
-        _finalize(caseId, verdict, flag);
+        _finalize(caseId, verdict, flag, true);
     }
 
     // ---------------------------------------------------------------- resolution
@@ -265,17 +297,19 @@ contract ThreatCaseManager {
         Case storage c = _cases[caseId];
         if (c.status == Status.Decided) {
             if (block.timestamp < c.challengeEnds) revert TooEarly();
-            _finalize(caseId, c.proposed, c.payloadInManifest);
+            _finalize(caseId, c.proposed, c.payloadInManifest, true);
         } else if (c.status == Status.Open) {
             // no auditor quorum in time: not enough support, but NOT evidence of bad faith
             if (block.timestamp <= c.votingEnds) revert TooEarly();
-            _finalize(caseId, Verdict.Rejected, false);
+            _finalize(caseId, Verdict.Rejected, false, false);
         } else {
             revert BadStatus();
         }
     }
 
-    function _finalize(uint256 caseId, Verdict verdict, bool payloadInManifest) internal {
+    /// @param consensus false when the case timed out without auditor quorum: votes are then
+    ///        released without reward or penalty (no reference outcome to be coherent with).
+    function _finalize(uint256 caseId, Verdict verdict, bool payloadInManifest, bool consensus) internal {
         Case storage c = _cases[caseId];
         c.status = Status.Resolved;
         c.outcome = verdict;
@@ -297,7 +331,25 @@ contract ThreatCaseManager {
             }
             revocation.restoreVersion(c.toolId, c.manifestHash, caseId);
         }
+        _settleVoters(caseId, verdict, consensus);
         emit CaseResolved(caseId, verdict, payloadInManifest);
+    }
+
+    /// @dev Coherent voters: bond back + voterReward from the bounty pool. Incoherent: bond to the pool.
+    function _settleVoters(uint256 caseId, Verdict outcome, bool consensus) internal {
+        address[] storage vs = _voters[caseId];
+        bytes32 ref = _ref(caseId, "VOTE");
+        for (uint256 i; i < vs.length; ++i) {
+            address a = vs[i];
+            if (!consensus || voteOf[caseId][a] == outcome) {
+                if (voteBond > 0) vault.releaseStake(a, voteBond, ref);
+                uint256 paid = consensus && voterReward > 0 ? vault.payBounty(a, voterReward, ref) : 0;
+                emit VoterSettled(caseId, a, true, paid);
+            } else {
+                uint256 s = voteBond > 0 ? vault.slash(a, voteBond, address(0), ref) : 0;
+                emit VoterSettled(caseId, a, false, s);
+            }
+        }
     }
 
     /// @dev Auditors who approved the exact bytes that carry the payload lose their approval bond
@@ -320,6 +372,10 @@ contract ThreatCaseManager {
     }
 
     // ---------------------------------------------------------------- views
+
+    function getVoters(uint256 caseId) external view returns (address[] memory) {
+        return _voters[caseId];
+    }
 
     function getCase(uint256 caseId) external view returns (Case memory) {
         return _cases[caseId];

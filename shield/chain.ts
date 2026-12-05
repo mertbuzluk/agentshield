@@ -32,6 +32,8 @@ export interface Deployment {
     ToolRegistry: Hex;
     GlobalRevocation: Hex;
     ThreatCaseManager: Hex;
+    CouncilArbitrator?: Hex;
+    MockERC8257Registry?: Hex;
   };
 }
 

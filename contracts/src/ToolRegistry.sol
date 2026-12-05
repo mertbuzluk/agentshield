@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {StakeVault} from "./StakeVault.sol";
+import {IERC8257ToolRegistry} from "./interfaces/IERC8257.sol";
 
 /// @title ToolRegistry
 /// @notice Content-addressed registry of MCP tool versions. A version IS its manifest hash
@@ -63,6 +64,25 @@ contract ToolRegistry {
     mapping(bytes32 => mapping(address => bool)) public isApprover; // manifestHash => auditor => approved
     mapping(bytes32 => mapping(address => bool)) public approvalBondLocked; // hash => auditor => still locked
 
+    /// @notice How a tool got here. Publisher: self-registered. Community: listed by a user of the
+    ///         tool (e.g. a company), no publisher onboarding needed. Erc8257: imported from an
+    ///         ERC-8257 registry, the publisher is the ERC-8257 creator (verifiable on-chain).
+    enum Origin {
+        Publisher,
+        Community,
+        Erc8257
+    }
+
+    struct ExternalSource {
+        IERC8257ToolRegistry registry;
+        uint256 toolId;
+    }
+
+    mapping(bytes32 => Origin) public originOf; // toolId => origin
+    mapping(bytes32 => address) public listedBy; // toolId => who listed a community tool
+    mapping(bytes32 => ExternalSource) public erc8257Source; // toolId => ERC-8257 source
+    mapping(bytes32 => address) public publishedBy; // manifestHash => account that published/pinned it
+
     event ToolRegistered(bytes32 indexed toolId, address indexed publisher, string name, string metadataURI);
     event VersionPublished(
         bytes32 indexed toolId, bytes32 indexed manifestHash, bytes32 packageHash, string label, string endpoint
@@ -83,6 +103,10 @@ contract ToolRegistry {
     error SelfAudit();
     error NotCaseManager();
     error AlreadySet();
+    error NothingNew();
+
+    event CommunityToolListed(bytes32 indexed toolId, address indexed lister, string name);
+    event Erc8257Imported(bytes32 indexed toolId, address indexed registry, uint256 indexed externalId, address creator);
 
     constructor(StakeVault _vault, uint8 _requiredApprovals, uint256 _approvalBond, uint64 _updateDelay) {
         vault = _vault;
@@ -105,9 +129,49 @@ contract ToolRegistry {
 
     function registerTool(string calldata name, string calldata metadataURI) external returns (bytes32 toolId) {
         toolId = toolIdOf(msg.sender, name);
+        _createTool(toolId, msg.sender, name, metadataURI);
+    }
+
+    // ---------------------------------------------------------------- no publisher onboarding needed
+
+    /// @notice Any user of a tool can list it, so protection does not wait for the publisher.
+    ///         The tool has no publisher (address(0)): anyone may pin observed versions, auditors
+    ///         approve exact hashes as usual, and a Fraudulent report's bond goes to the bounty pool.
+    function listCommunityTool(string calldata name, string calldata metadataURI) external returns (bytes32 toolId) {
+        toolId = keccak256(abi.encodePacked("community/", name));
+        _createTool(toolId, address(0), name, metadataURI);
+        originOf[toolId] = Origin.Community;
+        listedBy[toolId] = msg.sender;
+        emit CommunityToolListed(toolId, msg.sender, name);
+    }
+
+    /// @notice Import an ERC-8257 tool. Callable by anyone; the publisher is the ERC-8257 creator
+    ///         and its current manifestHash becomes a Pending version awaiting audit.
+    function importErc8257Tool(IERC8257ToolRegistry ext, uint256 externalId) external returns (bytes32 toolId) {
+        IERC8257ToolRegistry.ToolConfig memory cfg = ext.getToolConfig(externalId);
+        toolId = keccak256(abi.encodePacked("erc8257/", address(ext), externalId));
+        _createTool(toolId, cfg.creator, "", cfg.metadataURI);
+        originOf[toolId] = Origin.Erc8257;
+        erc8257Source[toolId] = ExternalSource(ext, externalId);
+        emit Erc8257Imported(toolId, address(ext), externalId, cfg.creator);
+        _addVersion(toolId, cfg.manifestHash, bytes32(0), "erc8257", cfg.metadataURI);
+    }
+
+    /// @notice Pull the ERC-8257 tool's current manifestHash as a new Pending version. ERC-8257
+    ///         updates are therefore never trusted automatically: they need audit + cooling-off.
+    function syncErc8257(bytes32 toolId) external returns (bytes32 manifestHash) {
+        ExternalSource memory src = erc8257Source[toolId];
+        if (address(src.registry) == address(0)) revert UnknownTool();
+        IERC8257ToolRegistry.ToolConfig memory cfg = src.registry.getToolConfig(src.toolId);
+        if (versions[cfg.manifestHash].status != VersionStatus.Unknown) revert NothingNew();
+        manifestHash = cfg.manifestHash;
+        _addVersion(toolId, manifestHash, bytes32(0), "erc8257", cfg.metadataURI);
+    }
+
+    function _createTool(bytes32 toolId, address publisher, string memory name, string memory metadataURI) internal {
         if (tools[toolId].exists) revert ToolExists();
         tools[toolId] = Tool({
-            publisher: msg.sender,
+            publisher: publisher,
             name: name,
             metadataURI: metadataURI,
             latestApproved: bytes32(0),
@@ -115,9 +179,11 @@ contract ToolRegistry {
             exists: true
         });
         toolIds.push(toolId);
-        emit ToolRegistered(toolId, msg.sender, name, metadataURI);
+        emit ToolRegistered(toolId, publisher, name, metadataURI);
     }
 
+    /// @notice Publisher publishes a version. For community tools anyone may pin a version they
+    ///         observed in the wild (it stays Pending until auditors approve the exact hash).
     function publishVersion(
         bytes32 toolId,
         bytes32 manifestHash,
@@ -127,7 +193,18 @@ contract ToolRegistry {
     ) external {
         Tool storage t = tools[toolId];
         if (!t.exists) revert UnknownTool();
-        if (t.publisher != msg.sender) revert NotPublisher();
+        bool community = originOf[toolId] == Origin.Community;
+        if (!community && t.publisher != msg.sender) revert NotPublisher();
+        _addVersion(toolId, manifestHash, packageHash, label, endpoint);
+    }
+
+    function _addVersion(
+        bytes32 toolId,
+        bytes32 manifestHash,
+        bytes32 packageHash,
+        string memory label,
+        string memory endpoint
+    ) internal {
         if (versions[manifestHash].status != VersionStatus.Unknown) revert VersionExists();
         versions[manifestHash] = Version({
             toolId: toolId,
@@ -141,6 +218,7 @@ contract ToolRegistry {
             approvedAt: 0,
             effectiveAt: 0
         });
+        publishedBy[manifestHash] = msg.sender;
         _toolVersions[toolId].push(manifestHash);
         emit VersionPublished(toolId, manifestHash, packageHash, label, endpoint);
     }
@@ -152,7 +230,7 @@ contract ToolRegistry {
         Version storage v = versions[manifestHash];
         if (v.status == VersionStatus.Unknown) revert UnknownVersion();
         if (!vault.isActiveAuditor(msg.sender)) revert NotAuditor();
-        if (tools[v.toolId].publisher == msg.sender) revert SelfAudit();
+        if (tools[v.toolId].publisher == msg.sender || publishedBy[manifestHash] == msg.sender) revert SelfAudit();
         if (isApprover[manifestHash][msg.sender]) revert AlreadyApproved();
 
         bytes32 ref = keccak256(abi.encodePacked("APPROVAL", manifestHash));

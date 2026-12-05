@@ -24,7 +24,9 @@
     "testnet:demo1": "tsx scripts/with-testnet.ts demo1",
     "testnet:demo2": "tsx scripts/with-testnet.ts demo2",
     "demo3": "tsx scripts/demo3.ts",
-    "testnet:demo3": "tsx scripts/with-testnet.ts demo3"
+    "testnet:demo3": "tsx scripts/with-testnet.ts demo3",
+    "demo4": "tsx scripts/demo4.ts",
+    "testnet:demo4": "tsx scripts/with-testnet.ts demo4"
   },
   "keywords": [],
   "author": "",

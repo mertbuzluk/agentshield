@@ -3,7 +3,7 @@
 // Part B: an honest-but-wrong report is rejected -> bond returned, nobody punished.
 import type { Abi, Hex } from "viem";
 import {
-  GlobalRevocationAbi, StakeVaultAbi, ThreatCaseManagerAbi,
+  GlobalRevocationAbi, StakeVaultAbi, ThreatCaseManagerAbi, CouncilArbitratorAbi,
   buildEvidence, evidenceHash, publicClient, verifyEvidence, Verdict, CaseStatusName, VerdictName,
 } from "../shield/index.js";
 import { addr, http, loadDemo, loadDep, manifestAt, mon, pause, PROXIES, roleKeys, send, short, sleep, step } from "./lib.js";
@@ -15,6 +15,7 @@ const pub = publicClient(dep);
 const G = { address: dep.contracts.GlobalRevocation, abi: GlobalRevocationAbi as Abi };
 const T = { address: dep.contracts.ThreatCaseManager, abi: ThreatCaseManagerAbi as Abi };
 const V = { address: dep.contracts.StakeVault, abi: StakeVaultAbi as Abi };
+const A = { address: dep.contracts.CouncilArbitrator!, abi: CouncilArbitratorAbi as Abi };
 const bal = async (k: Hex) => (await pub.readContract({ ...V, functionName: "balanceOf", args: [addr(k)] })) as [bigint, bigint];
 const reporterBond = (await pub.readContract({ ...T, functionName: "reporterBond" })) as bigint;
 const challengeBond = (await pub.readContract({ ...T, functionName: "challengeBond" })) as bigint;
@@ -61,9 +62,20 @@ await send(dep, keys.publisher, `publisher challengeCase bond ${mon(challengeBon
 });
 await pause();
 
-step("2.4", "Council arbitrates. Evidence is provably fabricated -> Fraudulent (2-of-3)");
+step("2.4", "Appeal goes to the ERC-792 arbitrator (council behind a public timelock). Fabricated -> Fraudulent");
+const disputeId = (await pub.readContract({ ...T, functionName: "disputeOfCase", args: [caseId] })) as bigint;
+const RULING_FRAUDULENT = (await pub.readContract({ ...T, functionName: "RULING_FRAUDULENT" })) as bigint;
 for (const k of ["council2", "council3"] as const)
-  await send(dep, keys[k], `${k} arbitrate(Fraudulent)`, { ...T, functionName: "arbitrate", args: [caseId, Verdict.Fraudulent, false] });
+  await send(dep, keys[k], `${k} confirmRuling(Fraudulent)`, { ...A, functionName: "confirmRuling", args: [disputeId, RULING_FRAUDULENT] });
+const dsp = (await pub.readContract({ ...A, functionName: "getDispute", args: [disputeId] })) as { executableAt: bigint };
+console.log(`   ruling queued; executable at ${new Date(Number(dsp.executableAt) * 1000).toISOString()} (anyone can watch it coming)`);
+while (BigInt(Math.floor(Date.now() / 1000)) < dsp.executableAt) {
+  process.stdout.write(`\r   timelock… ${Number(dsp.executableAt) - Math.floor(Date.now() / 1000)}s `);
+  await sleep(1000);
+}
+console.log("");
+await sleep(1500);
+await send(dep, keys.deployer, "executeRuling (permissionless)", { ...A, functionName: "executeRuling", args: [disputeId] });
 const attackerAfter = await bal(keys.attacker);
 const publisherAfter = await bal(keys.publisher);
 console.log(`   attacker  free+locked: ${mon(attackerBefore[0] + attackerBefore[1] + reporterBond)} -> ${mon(attackerAfter[0] + attackerAfter[1])} (bond slashed)`);
@@ -88,5 +100,6 @@ await send(dep, keys.deployer, "resolveCase", { ...T, functionName: "resolveCase
 const cc = (await pub.readContract({ ...T, functionName: "getCase", args: [case2] })) as { status: number; outcome: number };
 const cAfter = await bal(keys.companyA);
 console.log(`   case #${case2}: ${CaseStatusName[cc.status]} / ${VerdictName[cc.outcome]}; reporter free ${mon(cBefore[0])} -> ${mon(cAfter[0])} (bond returned in full)`);
+console.log("   auditors who voted with the final outcome got their vote bond back + a reward from the bounty pool");
 console.log("\n\x1b[1mRejected is not punished. Only provable fraud is slashed. The kill-switch cannot be cheaply weaponised.\x1b[0m");
 process.exit(0);

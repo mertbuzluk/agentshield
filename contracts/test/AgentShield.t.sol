@@ -7,6 +7,8 @@ import {StakeVault} from "../src/StakeVault.sol";
 import {ToolRegistry} from "../src/ToolRegistry.sol";
 import {GlobalRevocation} from "../src/GlobalRevocation.sol";
 import {ThreatCaseManager} from "../src/ThreatCaseManager.sol";
+import {CouncilArbitrator} from "../src/CouncilArbitrator.sol";
+import {MockERC8257Registry} from "../src/mocks/MockERC8257Registry.sol";
 
 contract AgentShieldTest is Test {
     SecurityCouncil council;
@@ -14,6 +16,7 @@ contract AgentShieldTest is Test {
     ToolRegistry registry;
     GlobalRevocation revocation;
     ThreatCaseManager cases;
+    CouncilArbitrator arbitrator;
 
     address c1 = makeAddr("council1");
     address c2 = makeAddr("council2");
@@ -33,6 +36,9 @@ contract AgentShieldTest is Test {
     uint64 constant VOTING = 1 days;
     uint64 constant WINDOW = 1 hours;
     uint64 constant UPDATE_DELAY = 1 hours;
+    uint256 constant VOTE_BOND = 0.05 ether;
+    uint256 constant VOTER_REWARD = 0.01 ether;
+    uint64 constant RULING_DELAY = 2 hours;
 
     bytes32 toolId;
     bytes32 constant V10 = keccak256("manifest-1.0");
@@ -47,8 +53,13 @@ contract AgentShieldTest is Test {
         vault = new StakeVault(MIN_STAKE, council);
         registry = new ToolRegistry(vault, 1, APPROVAL_BOND, UPDATE_DELAY);
         revocation = new GlobalRevocation(council, registry, 7 days);
+        arbitrator = new CouncilArbitrator(council, RULING_DELAY);
         cases = new ThreatCaseManager(
-            vault, registry, revocation, council, REPORT_BOND, CHALLENGE_BOND, REWARD, 2, VOTING, WINDOW
+            vault,
+            registry,
+            revocation,
+            arbitrator,
+            ThreatCaseManager.Params(REPORT_BOND, CHALLENGE_BOND, REWARD, VOTE_BOND, VOTER_REWARD, 2, VOTING, WINDOW)
         );
         vault.setManager(address(registry), true);
         vault.setManager(address(cases), true);
@@ -97,6 +108,19 @@ contract AgentShieldTest is Test {
         revocation.quarantineVersion(toolId, h, id, 1 days);
         vm.prank(c2);
         revocation.quarantineVersion(toolId, h, id, 1 days);
+    }
+
+    /// two council members back `ruling`, the timelock passes, anyone executes it
+    function _arbitrate(uint256 caseId, uint256 ruling, address m1, address m2) internal {
+        uint256 d = cases.disputeOfCase(caseId);
+        vm.prank(m1);
+        arbitrator.confirmRuling(d, ruling);
+        vm.prank(m2);
+        arbitrator.confirmRuling(d, ruling);
+        vm.expectRevert(CouncilArbitrator.TooEarly.selector);
+        arbitrator.executeRuling(d);
+        vm.warp(block.timestamp + RULING_DELAY);
+        arbitrator.executeRuling(d);
     }
 
     function _free(address a) internal view returns (uint256 f) {
@@ -209,12 +233,14 @@ contract AgentShieldTest is Test {
         cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
         vm.prank(publisher);
         cases.challengeCase{value: CHALLENGE_BOND}(id, bytes32(0), "");
-        vm.prank(c1);
-        cases.arbitrate(id, ThreatCaseManager.Verdict.Rejected, false);
-        vm.prank(c2);
-        cases.arbitrate(id, ThreatCaseManager.Verdict.Rejected, false);
+        uint256 aud1Before = _free(aud1);
+        uint256 rRej = cases.RULING_REJECTED();
+        _arbitrate(id, rRej, c1, c2);
         assertFalse(revocation.isBlocked(V11));
         assertEq(_locked(aud3), MIN_STAKE + APPROVAL_BOND, "approver bond untouched by a rejected case");
+        // both auditors voted Upheld, the final outcome is Rejected: they lose their vote bond
+        assertEq(_locked(aud1), MIN_STAKE + APPROVAL_BOND, "vote bond gone from locked");
+        assertEq(_free(aud1), aud1Before, "incoherent vote: no refund, no reward");
     }
 
     // ------------------------------------------------------------------ quarantine
@@ -379,11 +405,18 @@ contract AgentShieldTest is Test {
         vm.expectRevert(ThreatCaseManager.BadStatus.selector);
         cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
 
+        uint256 d = cases.disputeOfCase(id);
+        uint256 rFraud = cases.RULING_FRAUDULENT();
         vm.prank(c1);
-        cases.arbitrate(id, ThreatCaseManager.Verdict.Fraudulent, false);
+        arbitrator.confirmRuling(d, rFraud);
+        vm.expectRevert(CouncilArbitrator.NothingQueued.selector);
+        arbitrator.executeRuling(d);
         assertTrue(revocation.isBlocked(V10), "single arbiter is not enough");
         vm.prank(c3);
-        cases.arbitrate(id, ThreatCaseManager.Verdict.Fraudulent, false);
+        arbitrator.confirmRuling(d, rFraud);
+        assertTrue(revocation.isBlocked(V10), "queued, not executed: public timelock");
+        vm.warp(block.timestamp + RULING_DELAY);
+        arbitrator.executeRuling(d);
 
         assertFalse(revocation.isBlocked(V10));
         assertEq(_free(publisher), REPORT_BOND + CHALLENGE_BOND, "slashed bond + own challenge bond back");
@@ -400,12 +433,11 @@ contract AgentShieldTest is Test {
         vm.prank(publisher);
         cases.challengeCase{value: CHALLENGE_BOND}(id, bytes32(0), "");
         uint256 poolBefore = vault.bountyPool();
-        vm.prank(c2);
-        cases.arbitrate(id, ThreatCaseManager.Verdict.Upheld, true);
-        vm.prank(c3);
-        cases.arbitrate(id, ThreatCaseManager.Verdict.Upheld, true);
+        uint256 rUp = cases.RULING_UPHELD_IN_MANIFEST();
+        _arbitrate(id, rUp, c2, c3);
         assertTrue(revocation.isRevoked(V11));
-        assertEq(vault.bountyPool(), poolBefore + CHALLENGE_BOND - REWARD);
+        // pool: + lost appeal bond - reporter bounty - reward for the 2 coherent auditors
+        assertEq(vault.bountyPool(), poolBefore + CHALLENGE_BOND - REWARD - 2 * VOTER_REWARD);
     }
 
     function test_ChallengeAfterWindowReverts() public {
@@ -432,6 +464,7 @@ contract AgentShieldTest is Test {
         cases.resolveCase(id);
         assertEq(uint8(cases.getCase(id).outcome), uint8(ThreatCaseManager.Verdict.Rejected));
         assertEq(_free(reporter), before + REPORT_BOND);
+        assertEq(_locked(aud2), MIN_STAKE, "no consensus: vote bond released, not slashed");
     }
 
     function test_WithdrawFreeStake() public {
@@ -442,5 +475,165 @@ contract AgentShieldTest is Test {
         vm.prank(aud2);
         vault.withdrawStake(2 ether);
         assertEq(aud2.balance, bal + 2 ether);
+    }
+
+    // ------------------------------------------------------------------ incentives
+
+    function test_CoherentVotersRewardedMinoritySlashed() public {
+        uint256 id = _report(reporter, V10);
+        uint256 f1 = _free(aud1);
+        uint256 f2 = _free(aud2);
+        uint256 pool = vault.bountyPool();
+        vm.prank(aud1); // conflicted on V10 (approver) -> cannot vote
+        vm.expectRevert(ThreatCaseManager.ConflictOfInterest.selector);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
+        vm.prank(aud2);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
+        assertEq(_free(aud2), f2 - VOTE_BOND, "vote locks a bond");
+        vm.prank(aud3);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Rejected, false, bytes32(0));
+        address aud4 = _newAuditor("auditor4");
+        vm.prank(aud4);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Rejected, false, bytes32(0));
+        vm.warp(block.timestamp + WINDOW);
+        cases.resolveCase(id);
+        assertEq(_free(aud2), f2 - VOTE_BOND, "minority vote bond slashed");
+        assertEq(_free(aud3), 2 ether - MIN_STAKE + VOTER_REWARD, "coherent: bond back + reward");
+        assertEq(_free(aud1), f1);
+        assertEq(vault.bountyPool(), pool + VOTE_BOND - 2 * VOTER_REWARD);
+        assertEq(cases.getVoters(id).length, 3);
+    }
+
+    function test_CannotVoteWithoutFreeStakeForVoteBond() public {
+        address poor = makeAddr("poorAuditor");
+        vm.deal(poor, 10 ether);
+        vm.prank(poor);
+        vault.joinAuditors{value: MIN_STAKE}(); // exactly the base stake, nothing free
+        vm.prank(c1);
+        vault.setAccreditation(poor, true);
+        vm.prank(c2);
+        vault.setAccreditation(poor, true);
+        uint256 id = _report(reporter, V10);
+        vm.prank(poor);
+        vm.expectRevert(StakeVault.Insufficient.selector);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
+    }
+
+    // ------------------------------------------------------------------ arbitration (ERC-792)
+
+    function test_OnlyArbitratorCanRule() public {
+        uint256 id = _report(attacker, V10);
+        vm.prank(publisher);
+        cases.challengeCase{value: CHALLENGE_BOND}(id, bytes32(0), "");
+        uint256 d = cases.disputeOfCase(id);
+        uint256 r = cases.RULING_FRAUDULENT();
+        vm.prank(c1);
+        vm.expectRevert(ThreatCaseManager.NotArbitrator.selector);
+        cases.rule(d, r);
+    }
+
+    function test_CouncilRulingCanBeWithdrawnDuringTimelock() public {
+        uint256 id = _report(attacker, V10);
+        vm.prank(publisher);
+        cases.challengeCase{value: CHALLENGE_BOND}(id, bytes32(0), "");
+        uint256 d = cases.disputeOfCase(id);
+        uint256 rFraud = cases.RULING_FRAUDULENT();
+        vm.prank(c1);
+        arbitrator.confirmRuling(d, rFraud);
+        vm.prank(c2);
+        arbitrator.confirmRuling(d, rFraud);
+        assertGt(arbitrator.getDispute(d).executableAt, 0);
+        vm.prank(c2);
+        arbitrator.withdrawConfirmation(d);
+        assertEq(arbitrator.getDispute(d).executableAt, 0, "un-queued");
+        vm.warp(block.timestamp + RULING_DELAY);
+        vm.expectRevert(CouncilArbitrator.NothingQueued.selector);
+        arbitrator.executeRuling(d);
+        vm.prank(makeAddr("outsider"));
+        vm.expectRevert(CouncilArbitrator.NotCouncil.selector);
+        arbitrator.confirmRuling(d, rFraud);
+    }
+
+    // ------------------------------------------------------------------ no publisher onboarding
+
+    function test_CommunityListedToolProtectedWithoutPublisher() public {
+        address companyB = makeAddr("companyB");
+        vm.prank(companyB);
+        bytes32 tid = registry.listCommunityTool("legacy-crm", "https://crm.example/mcp");
+        assertEq(registry.getTool(tid).publisher, address(0));
+        bytes32 c10 = keccak256("crm-observed-good");
+        bytes32 c11 = keccak256("crm-observed-poisoned");
+        vm.prank(companyB);
+        registry.publishVersion(tid, c10, bytes32(0), "observed", "https://crm.example/mcp");
+        vm.prank(aud1);
+        registry.approveVersion(c10, bytes32(0), "");
+        assertTrue(registry.isEffective(c10));
+
+        // the pinner of a version cannot audit it
+        vm.prank(aud2);
+        registry.publishVersion(tid, c11, bytes32(0), "observed", "https://crm.example/mcp");
+        vm.prank(aud2);
+        vm.expectRevert(ToolRegistry.SelfAudit.selector);
+        registry.approveVersion(c11, bytes32(0), "");
+
+        vm.prank(reporter);
+        uint256 id = cases.reportThreat{value: REPORT_BOND}(tid, c11, keccak256("ev"), "");
+        vm.prank(aud2); // pinned the version -> conflicted, like a publisher
+        vm.expectRevert(ThreatCaseManager.ConflictOfInterest.selector);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
+        address aud4 = _newAuditor("auditor4");
+        vm.prank(aud4);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
+        vm.prank(aud3);
+        cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Upheld, false, bytes32(0));
+        assertTrue(revocation.isBlocked(c11), "auto-quarantined network-wide");
+        (bytes32 fb,) = revocation.safeFallback(tid);
+        assertEq(fb, c10);
+        // nobody can impersonate the (absent) publisher to appeal
+        vm.prank(attacker);
+        vm.expectRevert(ThreatCaseManager.NotAllowed.selector);
+        cases.challengeCase{value: CHALLENGE_BOND}(id, bytes32(0), "");
+    }
+
+    function test_Erc8257ToolImportedAndUpdatesNeedAudit() public {
+        MockERC8257Registry ext = new MockERC8257Registry();
+        address creator = makeAddr("erc8257creator");
+        bytes32 h1 = keccak256("jcs-manifest-1");
+        bytes32 h2 = keccak256("jcs-manifest-2-poisoned");
+        vm.prank(creator);
+        uint256 extId = ext.registerTool("ipfs://tool", h1, address(0));
+
+        vm.prank(reporter); // anyone can import: no publisher onboarding
+        bytes32 tid = registry.importErc8257Tool(ext, extId);
+        assertEq(registry.getTool(tid).publisher, creator, "publisher = ERC-8257 creator");
+        assertEq(uint8(registry.originOf(tid)), uint8(ToolRegistry.Origin.Erc8257));
+        assertEq(uint8(registry.getVersionStatus(h1)), uint8(ToolRegistry.VersionStatus.Pending));
+        vm.prank(aud1);
+        registry.approveVersion(h1, bytes32(0), "");
+        assertTrue(registry.isEffective(h1));
+
+        vm.expectRevert(ToolRegistry.NothingNew.selector);
+        registry.syncErc8257(tid);
+
+        vm.prank(creator);
+        ext.updateToolMetadata(extId, "ipfs://tool2", h2);
+        registry.syncErc8257(tid);
+        assertEq(uint8(revocation.statusOf(h2)), uint8(GlobalRevocation.EffectiveStatus.Pending), "not trusted until audited");
+        vm.prank(aud2);
+        registry.approveVersion(h2, bytes32(0), "");
+        assertFalse(registry.isEffective(h2), "ERC-8257 update still waits out the cooling-off");
+        (bytes32 fb,) = revocation.safeFallback(tid);
+        assertEq(fb, h1);
+    }
+
+    function _newAuditor(string memory name) internal returns (address a) {
+        a = makeAddr(name);
+        vm.deal(a, 10 ether);
+        vm.prank(a);
+        vault.joinAuditors{value: 2 ether}();
+        vm.prank(c1);
+        vault.setAccreditation(a, true);
+        vm.prank(c2);
+        vault.setAccreditation(a, true);
     }
 }

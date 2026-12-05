@@ -13,7 +13,8 @@ proxy in a few hundred milliseconds.
 ## Live on Monad testnet (chain 10143)
 
 > These addresses run the **first contract version** (Demo 1 and 2). The hardening round of Dec 5
-> (accreditation, cooling-off, auto-quarantine, package hash) needs a redeploy. The table will be updated after it.
+> (accreditation, cooling-off, auto-quarantine, package hash) and the second round (ERC-8257 bridge,
+> vote bonds, ERC-792 arbitrator with timelock) need a redeploy. The table will be updated after it.
 
 | Contract | Address |
 |---|---|
@@ -48,6 +49,9 @@ Both demos ran on-chain against these contracts (Dec 5 2026). Connected proxies 
 | Lying or rate-limited RPC | n/a | n/a | **multi-RPC reads, most restrictive answer wins** |
 | Look-alike / swapped endpoint | n/a | n/a | **domain binding via `/.well-known/agentshield.json`** |
 | Injection inside tool *responses* | some | no | **output guard** |
+| Tool whose publisher never joined | n/a | publisher must register | **permissionless ERC-8257 import or community listing** |
+| Why would auditors vote honestly? | n/a | stake, no rule | **vote bond: coherent with the final outcome = bond back + reward, incoherent = bond lost** |
+| Who settles appeals? | n/a | n/a | **pluggable ERC-792 arbitrator (Kleros-compatible); default council ruling runs behind a public timelock** |
 
 Design choices worth knowing:
 
@@ -64,6 +68,18 @@ Design choices worth knowing:
   **artifact hash**, so the clean release with the same manifest keeps working everywhere.
 * **Auditor quorum quarantines on its own.** Two accredited auditors voting Upheld freeze the version
   network-wide for the appeal window. The council is only needed for emergencies and appeals.
+* **No publisher onboarding needed.** `importErc8257Tool` pulls any ERC-8257 tool in one
+  permissionless tx (publisher = the ERC-8257 creator, read on-chain), and `syncErc8257` turns a later
+  ERC-8257 hash change into a *Pending* version that must be audited and wait out the cooling-off.
+  Proxies use `hashScheme: "erc8257"` (keccak256 over JCS) for these tools. Tools on no registry can be
+  added with `listCommunityTool`; whoever pins a version can neither approve it nor vote on its case.
+* **Auditor incentives.** Every vote locks a vote bond. Voters coherent with the final outcome get it
+  back plus a reward from the bounty pool; incoherent voters lose it to the pool. A case that times out
+  without quorum releases all bonds (no reference outcome). One accredited auditor, one vote:
+  stake-weighting is deliberately not used because it hands power to the largest holder.
+* **Appeals go to an ERC-792 arbitrator.** The default `CouncilArbitrator` queues a 2-of-3 ruling and
+  only lets anyone execute it after a public delay; a member can withdraw during the delay. Swapping in
+  Kleros or a UMA adapter needs no change to `ThreatCaseManager`.
 * **Honest limitation.** For *remote* servers nobody can prove what code runs behind the URL. There,
   AgentShield covers the manifest, the endpoint binding and the tool responses (output guard).
 
@@ -71,15 +87,17 @@ Design choices worth knowing:
 
 ```
 contracts/          Foundry project (src, test, script/Deploy.s.sol)
-  src/SecurityCouncil.sol     M-of-N council (quarantine + appeals)
+  src/SecurityCouncil.sol     M-of-N council (emergency quarantine, accreditation)
+  src/CouncilArbitrator.sol   default ERC-792 arbitrator: council rulings behind a public timelock
   src/StakeVault.sol          auditor stake, reporter/challenge bonds, bounty pool, slashing
-  src/ToolRegistry.sol        content-addressed versions, auditor approvals with approval bonds
+  src/ToolRegistry.sol        content-addressed versions, approval bonds, ERC-8257 import, community listing
   src/GlobalRevocation.sol    quarantine / revoke / restore, statusOf(), safeFallback()
-  src/ThreatCaseManager.sol   report → auditor votes → appeal → council → resolve
+  src/ThreatCaseManager.sol   report → bonded auditor votes → appeal (ERC-792) → resolve → voter settlement
+  src/mocks/MockERC8257Registry.sol  reference ERC-8257 registry for demos
 shield/             manifest canonicalisation + SHA-256, scanner, evidence bundles, ABIs, chain config
 proxy/              the AgentShield MCP proxy (HTTP MCP endpoint, stdio mode, control API)
 demo-server/        "acme-web-search" MCP server with clean 1.0 and poisoned 1.1 (rug pull)
-scripts/            deploy, setup, proxies, demo1, demo2, fund-roles, local-all.sh
+scripts/            deploy, setup, proxies, demo1-4, verify-evidence, fund-roles, local-all.ts
 dashboard/          React + viem live dashboard
 test/               TypeScript tests (manifest, scanner, evidence)
 ```
@@ -91,14 +109,15 @@ Requires Node 22+. Foundry is optional because Hardhat 3 runs the same forge-std
 ```bash
 npm install && npm --prefix dashboard install
 npm run build:contracts          # compile + export ABIs
-npm run test:contracts           # 24 Solidity tests (or: npm run test:forge with Foundry)
-npm run test:ts                  # 7 TypeScript tests
+npm run test:contracts           # 30 Solidity tests (or: npm run test:forge with Foundry)
+npm run test:ts                  # 8 TypeScript tests
 
 npm run local                    # chain + deploy + MCP server + setup + 3 proxies + dashboard (any OS)
 # in a second terminal:
 npm run demo1                    # Global Threat Response
 npm run demo2                    # False Report Attack
 npm run demo3                    # Code-only rug pull (postmark-mcp style)
+npm run demo4                    # ERC-8257 tool protected without publisher onboarding
 # DEMO_PAUSE=1 npm run demo1     # wait for Enter between steps (PowerShell: $env:DEMO_PAUSE=1)
 ```
 
@@ -125,8 +144,9 @@ Open http://localhost:5173 for the dashboard.
 2. The council quarantines 1.0. All three companies are blocked, which shows the harm a false report does.
 3. The publisher challenges with a bond. `verifyEvidence` shows that the bundle's manifest does not
    hash to the reported hash.
-4. The council rules `Fraudulent` (2-of-3). The attacker's bond goes to the publisher, and the
-   quarantine is lifted.
+4. The appeal goes to the ERC-792 arbitrator. Two council members confirm `Fraudulent`; the ruling is
+   queued behind a public timelock and then executed by anyone. The attacker's bond goes to the
+   publisher, and the quarantine is lifted.
 5. Honest mistake: a consistent but wrong report is `Rejected`. **The bond is returned in full and
    nobody is slashed.**
 
@@ -143,6 +163,17 @@ Open http://localhost:5173 for the dashboard.
    the council. B is protected in about 650 ms and rolls back to 1.0. No more BCCs.
 5. The case resolves and the artifact is revoked. The auditor who approved the clean 1.0 is **not**
    slashed, because the payload was not in the bytes it approved.
+
+### Demo 4: No publisher onboarding (ERC-8257 bridge)
+
+1. The publisher registers `acme-web-search` 1.0 **only** on an ERC-8257 registry, with
+   keccak256(JCS(manifest)).
+2. Company A imports it into AgentShield in one permissionless tx; the publisher is read from the
+   ERC-8257 registry. An auditor approves the exact hash and A's proxy (`hashScheme: erc8257`) allows it.
+3. The creator swaps the ERC-8257 hash to the poisoned 1.1 and anyone calls `syncErc8257`. In
+   AgentShield it is only **Pending**.
+4. A's agent is pointed at the new endpoint: the strict proxy refuses the unaudited hash and keeps
+   serving the audited 1.0.
 
 Anyone can re-check any case: `npx tsx scripts/verify-evidence.ts <caseId> [bundle URL]`.
 

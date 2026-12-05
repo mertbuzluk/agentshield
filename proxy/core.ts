@@ -11,7 +11,8 @@ import {
   EffectiveStatus,
   evidenceHash,
   GlobalRevocationAbi,
-  manifestHash,
+  hashManifest,
+  type HashScheme,
   publicClient,
   scanManifest,
   scanToolResult,
@@ -56,6 +57,8 @@ export interface CompanyConfig {
   evidenceDir: string;
   /** public base URL where this proxy serves evidence bundles (e.g. http://host:4101/evidence/) */
   evidenceBaseUrl?: string;
+  /** "erc8257": versions are keccak256(JCS(manifest)), as registered in an ERC-8257 registry. */
+  hashScheme?: HashScheme;
 }
 
 interface Upstream {
@@ -171,7 +174,7 @@ export class ShieldProxy extends EventEmitter {
     const { tools } = await client.listTools();
     const manifest = buildManifest(serverName, tools as McpTool[]);
     const binding = pkgHash ? { ok: true, detail: "local package (integrity checked by hash)" } : await this.checkBinding(url);
-    return { url, client, serverName, tools: tools as McpTool[], manifest, hash: manifestHash(manifest), binding, pkgHash, pkgSource };
+    return { url, client, serverName, tools: tools as McpTool[], manifest, hash: hashManifest(manifest, this.cfg.hashScheme), binding, pkgHash, pkgSource };
   }
 
   /** Domain binding: the endpoint's operator must claim the on-chain toolId (and publisher) we trust.
@@ -481,6 +484,7 @@ export class ShieldProxy extends EventEmitter {
       findings: this.findings,
       observer: this.cfg.name,
       observedPackage: pkgMismatch ? { hash: this.primary.pkgHash!, source: this.primary.pkgSource!, auditedHash: this.expectedPkg! } : undefined,
+      hashScheme: this.cfg.hashScheme,
     });
     const hash = evidenceHash(bundle);
     const path = `${this.cfg.evidenceDir}/${bundle.reportedHash}.json`;

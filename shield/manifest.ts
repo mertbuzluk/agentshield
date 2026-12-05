@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { keccak256, toBytes } from "viem";
 
 /** One MCP tool as returned by tools/list. */
 export interface McpTool {
@@ -56,6 +57,17 @@ export function sha256Hex(data: string): `0x${string}` {
 export function manifestHash(m: CanonicalManifest): `0x${string}` {
   return sha256Hex(canonicalJson(m));
 }
+
+/** ERC-8257 hash scheme: keccak256 over the RFC 8785 (JCS) form. For our value space
+ *  canonicalJson IS JCS: keys sorted by UTF-16 code units, ES number serialisation, no
+ *  whitespace; strings are NFC (ERC-8257 requires NFC producers too). */
+export function manifestHashErc8257(m: CanonicalManifest): `0x${string}` {
+  return keccak256(toBytes(canonicalJson(m)));
+}
+
+export type HashScheme = "agentshield" | "erc8257";
+export const hashManifest = (m: CanonicalManifest, scheme: HashScheme = "agentshield") =>
+  scheme === "erc8257" ? manifestHashErc8257(m) : manifestHash(m);
 
 export interface ToolDiff {
   tool: string;

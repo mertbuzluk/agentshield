@@ -2,15 +2,16 @@
 // Works with Hardhat (`npx hardhat build` -> artifacts/) or Foundry (`forge build` -> contracts/out/).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-const NAMES = ["SecurityCouncil", "StakeVault", "ToolRegistry", "GlobalRevocation", "ThreatCaseManager"];
+const NAMES = ["SecurityCouncil", "StakeVault", "ToolRegistry", "GlobalRevocation", "ThreatCaseManager", "CouncilArbitrator", "MockERC8257Registry"];
 
 function load(name: string): { abi: unknown; bytecode: string } {
-  const hh = `artifacts/contracts/src/${name}.sol/${name}.json`;
+  const sub = name.startsWith("Mock") ? "mocks/" : "";
+  const hh = `artifacts/contracts/src/${sub}${name}.sol/${name}.json`;
   if (existsSync(hh)) {
     const j = JSON.parse(readFileSync(hh, "utf8"));
     return { abi: j.abi, bytecode: j.bytecode };
   }
-  const fo = `contracts/out/${name}.sol/${name}.json`;
+  const fo = `contracts/out/${name}.sol/${name}.json`; // forge flattens the output tree
   if (existsSync(fo)) {
     const j = JSON.parse(readFileSync(fo, "utf8"));
     return { abi: j.abi, bytecode: j.bytecode.object };
