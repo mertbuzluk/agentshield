@@ -22,7 +22,8 @@ import {IArbitrator, IArbitrable} from "./interfaces/IArbitration.sol";
 ///
 ///   Auditor incentives (Schelling-style, like Kleros jurors): every vote locks `voteBond`.
 ///   Voters who match the FINAL outcome get their bond back plus `voterReward` from the bounty
-///   pool; voters who don't lose the bond to the pool. Appeals go to a pluggable ERC-792
+///   pool. Voters overturned on appeal lose the bond to the pool; an undisputed minority only gets
+///   its bond back (no reward, no penalty), so honest dissent is never punished. Appeals go to a pluggable ERC-792
 ///   arbitrator (CouncilArbitrator with a public timelock by default, Kleros-compatible).
 contract ThreatCaseManager is IArbitrable {
     enum Verdict {
@@ -288,7 +289,7 @@ contract ThreatCaseManager is IArbitrable {
         } else {
             vault.slash(c.challenger, c.challengeBond, address(0), _ref(caseId, "CHALLENGE"));
         }
-        _finalize(caseId, verdict, flag, true);
+        _finalize(caseId, verdict, flag, true, true);
     }
 
     // ---------------------------------------------------------------- resolution
@@ -297,11 +298,11 @@ contract ThreatCaseManager is IArbitrable {
         Case storage c = _cases[caseId];
         if (c.status == Status.Decided) {
             if (block.timestamp < c.challengeEnds) revert TooEarly();
-            _finalize(caseId, c.proposed, c.payloadInManifest, true);
+            _finalize(caseId, c.proposed, c.payloadInManifest, true, false);
         } else if (c.status == Status.Open) {
             // no auditor quorum in time: not enough support, but NOT evidence of bad faith
             if (block.timestamp <= c.votingEnds) revert TooEarly();
-            _finalize(caseId, Verdict.Rejected, false, false);
+            _finalize(caseId, Verdict.Rejected, false, false, false);
         } else {
             revert BadStatus();
         }
@@ -309,7 +310,10 @@ contract ThreatCaseManager is IArbitrable {
 
     /// @param consensus false when the case timed out without auditor quorum: votes are then
     ///        released without reward or penalty (no reference outcome to be coherent with).
-    function _finalize(uint256 caseId, Verdict verdict, bool payloadInManifest, bool consensus) internal {
+    /// @param appealed true when the outcome is an arbitrator ruling on an appeal (see _settleVoters).
+    function _finalize(uint256 caseId, Verdict verdict, bool payloadInManifest, bool consensus, bool appealed)
+        internal
+    {
         Case storage c = _cases[caseId];
         c.status = Status.Resolved;
         c.outcome = verdict;
@@ -331,12 +335,15 @@ contract ThreatCaseManager is IArbitrable {
             }
             revocation.restoreVersion(c.toolId, c.manifestHash, caseId);
         }
-        _settleVoters(caseId, verdict, consensus);
+        _settleVoters(caseId, verdict, consensus, appealed);
         emit CaseResolved(caseId, verdict, payloadInManifest);
     }
 
-    /// @dev Coherent voters: bond back + voterReward from the bounty pool. Incoherent: bond to the pool.
-    function _settleVoters(uint256 caseId, Verdict outcome, bool consensus) internal {
+    /// @dev Coherent voters: bond back + voterReward from the bounty pool.
+    ///      Incoherent voters are slashed ONLY when an appeal overturned them (the arbitrator ruled
+    ///      against their vote). In an undisputed case an honest minority just gets the bond back,
+    ///      without reward: dissent is not punished, so auditors have no reason to herd.
+    function _settleVoters(uint256 caseId, Verdict outcome, bool consensus, bool appealed) internal {
         address[] storage vs = _voters[caseId];
         bytes32 ref = _ref(caseId, "VOTE");
         for (uint256 i; i < vs.length; ++i) {
@@ -345,6 +352,9 @@ contract ThreatCaseManager is IArbitrable {
                 if (voteBond > 0) vault.releaseStake(a, voteBond, ref);
                 uint256 paid = consensus && voterReward > 0 ? vault.payBounty(a, voterReward, ref) : 0;
                 emit VoterSettled(caseId, a, true, paid);
+            } else if (!appealed) {
+                if (voteBond > 0) vault.releaseStake(a, voteBond, ref);
+                emit VoterSettled(caseId, a, false, 0);
             } else {
                 uint256 s = voteBond > 0 ? vault.slash(a, voteBond, address(0), ref) : 0;
                 emit VoterSettled(caseId, a, false, s);

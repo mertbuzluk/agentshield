@@ -50,7 +50,7 @@ Both demos ran on-chain against these contracts (Dec 5 2026). Connected proxies 
 | Look-alike / swapped endpoint | n/a | n/a | **domain binding via `/.well-known/agentshield.json`** |
 | Injection inside tool *responses* | some | no | **output guard** |
 | Tool whose publisher never joined | n/a | publisher must register | **permissionless ERC-8257 import or community listing** |
-| Why would auditors vote honestly? | n/a | stake, no rule | **vote bond: coherent with the final outcome = bond back + reward, incoherent = bond lost** |
+| Why would auditors vote honestly? | n/a | stake, no rule | **vote bond: coherent = bond back + reward; overturned on appeal = bond lost; undisputed minority = bond back (no herding)** |
 | Who settles appeals? | n/a | n/a | **pluggable ERC-792 arbitrator (Kleros-compatible); default council ruling runs behind a public timelock** |
 
 Design choices worth knowing:
@@ -74,8 +74,10 @@ Design choices worth knowing:
   Proxies use `hashScheme: "erc8257"` (keccak256 over JCS) for these tools. Tools on no registry can be
   added with `listCommunityTool`; whoever pins a version can neither approve it nor vote on its case.
 * **Auditor incentives.** Every vote locks a vote bond. Voters coherent with the final outcome get it
-  back plus a reward from the bounty pool; incoherent voters lose it to the pool. A case that times out
-  without quorum releases all bonds (no reference outcome). One accredited auditor, one vote:
+  back plus a reward from the bounty pool. Voters the arbitrator overturns on appeal lose it to the
+  pool. In an undisputed case the minority only gets its bond back (no reward, no penalty), so honest
+  dissent is never punished and auditors have no reason to herd. A case that times out without quorum
+  releases all bonds (no reference outcome). One accredited auditor, one vote:
   stake-weighting is deliberately not used because it hands power to the largest holder.
 * **Appeals go to an ERC-792 arbitrator.** The default `CouncilArbitrator` queues a 2-of-3 ruling and
   only lets anyone execute it after a public delay; a member can withdraw during the delay. Swapping in
@@ -109,7 +111,7 @@ Requires Node 22+. Foundry is optional because Hardhat 3 runs the same forge-std
 ```bash
 npm install && npm --prefix dashboard install
 npm run build:contracts          # compile + export ABIs
-npm run test:contracts           # 30 Solidity tests (or: npm run test:forge with Foundry)
+npm run test:contracts           # 35 Solidity tests incl. vault invariant + fuzz (or: npm run test:forge)
 npm run test:ts                  # 8 TypeScript tests
 
 npm run local                    # chain + deploy + MCP server + setup + 3 proxies + dashboard (any OS)

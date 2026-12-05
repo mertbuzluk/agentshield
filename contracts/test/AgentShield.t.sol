@@ -479,7 +479,7 @@ contract AgentShieldTest is Test {
 
     // ------------------------------------------------------------------ incentives
 
-    function test_CoherentVotersRewardedMinoritySlashed() public {
+    function test_CoherentVotersRewardedUndisputedMinorityRefunded() public {
         uint256 id = _report(reporter, V10);
         uint256 f1 = _free(aud1);
         uint256 f2 = _free(aud2);
@@ -497,11 +497,56 @@ contract AgentShieldTest is Test {
         cases.submitAuditorVote(id, ThreatCaseManager.Verdict.Rejected, false, bytes32(0));
         vm.warp(block.timestamp + WINDOW);
         cases.resolveCase(id);
-        assertEq(_free(aud2), f2 - VOTE_BOND, "minority vote bond slashed");
+        // no appeal: the honest minority gets its bond back, without reward (dissent is not punished)
+        assertEq(_free(aud2), f2, "undisputed minority: bond back, no reward");
+        assertEq(_locked(aud2), MIN_STAKE);
         assertEq(_free(aud3), 2 ether - MIN_STAKE + VOTER_REWARD, "coherent: bond back + reward");
         assertEq(_free(aud1), f1);
-        assertEq(vault.bountyPool(), pool + VOTE_BOND - 2 * VOTER_REWARD);
+        assertEq(vault.bountyPool(), pool - 2 * VOTER_REWARD);
         assertEq(cases.getVoters(id).length, 3);
+    }
+
+    // ------------------------------------------------------------------ council rotation (timelocked)
+
+    function test_CouncilRotationNeedsThresholdAndPublicDelay() public {
+        address newcomer = makeAddr("newcomer");
+        vm.prank(c1);
+        council.confirmRotation(c3, newcomer);
+        vm.expectRevert(SecurityCouncil.NotScheduled.selector);
+        council.executeRotation(c3, newcomer);
+        vm.prank(c2);
+        council.confirmRotation(c3, newcomer);
+        vm.expectRevert(SecurityCouncil.TooEarly.selector);
+        council.executeRotation(c3, newcomer);
+        vm.warp(block.timestamp + council.ROTATION_DELAY());
+        council.executeRotation(c3, newcomer);
+        assertTrue(council.isMember(newcomer));
+        assertFalse(council.isMember(c3));
+        assertEq(council.memberCount(), 3);
+        // the removed member lost its powers immediately
+        uint256 id = _report(reporter, V10);
+        vm.prank(c3);
+        vm.expectRevert(GlobalRevocation.NotCouncil.selector);
+        revocation.quarantineVersion(toolId, V10, id, 1 days);
+    }
+
+    function test_CouncilRotationRejectsOutsidersAndStaleProposals() public {
+        vm.prank(attacker);
+        vm.expectRevert(SecurityCouncil.NotMember.selector);
+        council.confirmRotation(c1, attacker);
+        vm.prank(c1);
+        vm.expectRevert(SecurityCouncil.BadConfig.selector);
+        council.confirmRotation(c1, c2); // cannot add an existing member
+        // executing one rotation invalidates every other pending proposal (nonce bump)
+        address x = makeAddr("x");
+        vm.prank(c1);
+        council.confirmRotation(c3, x);
+        vm.prank(c2);
+        council.confirmRotation(c3, x);
+        vm.warp(block.timestamp + council.ROTATION_DELAY());
+        council.executeRotation(c3, x);
+        vm.expectRevert(SecurityCouncil.NotScheduled.selector);
+        council.executeRotation(c2, makeAddr("y"));
     }
 
     function test_CannotVoteWithoutFreeStakeForVoteBond() public {

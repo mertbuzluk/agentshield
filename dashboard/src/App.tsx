@@ -171,7 +171,10 @@ function useChain(dep?: Deployment) {
           const c = (await client.readContract({ address: C.ThreatCaseManager, abi: ThreatCaseManagerAbi, functionName: "getCase", args: [BigInt(i)] })) as any;
           cases.push({ id: i, ...c });
         }
-        const listed = (await client.readContract({ address: C.StakeVault, abi: StakeVaultAbi, functionName: "getAuditors" })) as Hex[];
+        // getAuditors() only exists on newer deployments; older ones fall back to AuditorJoined events
+        const listed = (await client
+          .readContract({ address: C.StakeVault, abi: StakeVaultAbi, functionName: "getAuditors" })
+          .catch(() => [])) as Hex[];
         listed.forEach((x) => auditorSet.current.add(x));
         const auditors: Auditor[] = [];
         for (const addr of auditorSet.current) {
