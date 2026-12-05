@@ -109,14 +109,11 @@ Nothing here holds real keys. Role keys for the testnet demo are **throwaway key
 machine** into `deployments/monad-testnet.roles.json`, which is git-ignored.
 
 ```bash
-export NETWORK=monad-testnet
-npm run build:contracts
-FUNDER_KEY=0x<testnet-only key with faucet MON> npx tsx scripts/fund-roles.ts   # ~0.15 MON per role
-CHALLENGE_WINDOW=30 npx tsx scripts/deploy.ts       # writes deployments/monad-testnet.json
-npm run server &                                    # demo MCP server
-npx tsx scripts/setup.ts && npx tsx scripts/proxies.ts &
-npx tsx scripts/demo1.ts && npx tsx scripts/demo2.ts
-cp deployments/monad-testnet.json dashboard/public/deployment.json && npm run dashboard
+npm run testnet:wallet     # creates throwaway role wallets locally, prints ONE address to fund
+#   -> paste that address into a faucet (≈1–2 MON)
+npm run testnet            # funds roles, deploys, starts server + proxies + dashboard on Monad testnet
+npm run testnet:demo1      # second terminal
+npm run testnet:demo2
 ```
 
 Alternative with Foundry only:

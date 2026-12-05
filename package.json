@@ -17,7 +17,12 @@
     "demo2": "tsx scripts/demo2.ts",
     "dashboard": "npm --prefix dashboard run dev",
     "typecheck": "tsc --noEmit",
-    "local": "tsx scripts/local-all.ts"
+    "local": "tsx scripts/local-all.ts",
+    "testnet:wallet": "tsx scripts/testnet-wallet.ts",
+    "testnet:fund": "tsx scripts/with-testnet.ts fund-roles",
+    "testnet": "tsx scripts/testnet-all.ts",
+    "testnet:demo1": "tsx scripts/with-testnet.ts demo1",
+    "testnet:demo2": "tsx scripts/with-testnet.ts demo2"
   },
   "keywords": [],
   "author": "",
