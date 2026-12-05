@@ -124,6 +124,22 @@ Test durumu: 30 Solidity testi ve 8 TypeScript testi geçiyor. Demo 1, 2, 3 ve 4
 
 ---
 
+## 8. Neden blokzincir? ("Bunu bir veritabanı yapamaz mı?")
+
+| Proje neye ihtiyaç duyuyor | Merkezi sunucuyla | Zincirde (AgentShield) |
+|---|---|---|
+| **Rakip şirketlerin ortak bir iptal listesine güvenmesi** | Listeyi tutan şirket bir tarafı kayırabilir, gizlice iptal kaldırabilir, hacklenebilir | Kimse sahibi değil. Kurallar kontratta, herkes aynı durumu okur |
+| **Teminat, ceza, ödül** (ihbarcı, denetçi, itiraz eden) | Paraları bir şirket emanet tutar, cezayı o keser: güven ve hukuk sorunu | Para kontratta kilitli, ceza ve ödül kurala göre otomatik |
+| **Kimin neye karar verdiğinin kanıtı** | Loglar silinebilir, değiştirilebilir | Her oy, karantina, iptal ve itiraz kalıcı ve herkese açık |
+| **Sansüre direnç** | Yayıncı tehdit eder veya para verirse iptal sessizce kalkabilir | Kaldırmak için dava süreci gerekiyor. Hakem kararı bile açık zaman kilidinden geçiyor |
+| **Okuyan için izin gerekmemesi** | API anahtarı, hesap, kesinti | Proxy herhangi bir RPC'den okur, birden fazla RPC ile çapraz kontrol eder, zincire hiçbir şey yazmaz (gizlilik) |
+| **Başka standartlarla birleşmek** | Entegrasyon anlaşması gerekir | ERC-8257 kayıtları izin gerekmeden içe aktarılır, ERC-792 hakemleri (Kleros) takılabilir |
+| **Hız** | Hızlı | Monad'ın ~1 sn kesinliği sayesinde B şirketi ~0,5-1 sn'de korunuyor. Düşük gas küçük teminatları mümkün kılıyor |
+
+**Dürüst sınır:** Sadece "tehdit listesini paylaşmak" merkezi bir servisle de yapılabilir (Socket bunu yapıyor). Zincir olmadan yapılamayan şey, **birbirine güvenmeyen rakiplerin, para riske atılarak işleyen ve kimsenin sahibi olmadığı bir karar sürecini** paylaşmasıdır. AgentShield'in değeri bu süreçte. Konsey hâlâ güvenilen bir küme, ama yetkisi süreli karantina ile sınırlı ve itiraz kararları zaman kilitli, açık ve değiştirilebilir bir hakeme bağlı.
+
+---
+
 ## Kaynaklar
 
 - ERC-8257: https://eips.ethereum.org/EIPS/eip-8257 · https://docs.opensea.io/docs/agent-tool-registry
