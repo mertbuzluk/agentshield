@@ -10,6 +10,23 @@ proxy in a few hundred milliseconds.
 
 ![dashboard](docs/dashboard.png)
 
+## Live on Monad testnet (chain 10143)
+
+| Contract | Address |
+|---|---|
+| SecurityCouncil | [0xd9e31dad…bae3](https://testnet.monadvision.com/address/0xd9e31dadc8f001b3b4a2e1395dcaa98965c8bae3) |
+| StakeVault | [0x3c55ca1c…dd10](https://testnet.monadvision.com/address/0x3c55ca1c6aa03567c81441142f2d2af35832dd10) |
+| ToolRegistry | [0xe641b943…7303](https://testnet.monadvision.com/address/0xe641b94356a9e8177fa3258a126a47ecf4f37303) |
+| GlobalRevocation | [0xc54a2554…12dc](https://testnet.monadvision.com/address/0xc54a25544ab3127f10da974e7269595db0f312dc) |
+| ThreatCaseManager | [0x8e7a6723…de79](https://testnet.monadvision.com/address/0x8e7a67233cff351c7a77bfff9c441a96b789de79) |
+
+Both demos ran on-chain against these contracts (Dec 5 2026). Connected proxies were protected about 1.06 s after the quarantine tx was confirmed.
+
+* Demo 1, quarantine threshold reached: [tx](https://testnet.monadvision.com/tx/0xa22bb9a6bfe12fd4b2e664d03e946b99068fc202e00d5138c3b238a3668e9419)
+* Demo 1, final revocation (`resolveCase`): [tx](https://testnet.monadvision.com/tx/0x234396e4dbe7726a4491c6c82055a2adc8602b179c9086c056bb7fcc7cb7ede0)
+* Demo 2, council rules the report `Fraudulent`: [tx](https://testnet.monadvision.com/tx/0x3557d8bcadfb8edab26a21e91ec38db3c0e5923f65d0192a1d73e6e2a948026f)
+* Demo 2, honest report `Rejected` with the bond returned: [tx](https://testnet.monadvision.com/tx/0x1f5268481bf679c84f6f921292145ba617a6e4319f6a2b05b352e147c6af26f8)
+
 ## What is different (vs. scanners, pinning proxies, AEGIS, ERC-8257)
 
 | | Local pinning / scanners (mcp-scan, mcp-pin, ToB) | AEGIS (Base) / ERC-8257 | **AgentShield** |
